@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { CanvasPanel } from './panel';
+import type { HighlightMode } from '../change-highlight';
 
 export type Tool = 'pointer' | 'spray';
-export type PanelButton = 'message' | 'go' | 'rev-prev' | 'rev-next' | 'pointer' | 'spray' | 'highlight-on' | 'highlight-off';
+export type PanelButton = 'message' | 'go' | 'rev-prev' | 'rev-next' | 'pointer' | 'spray' | 'changes-off' | 'changes-last' | 'changes-all';
 /** The revision on screen, and whether there is one either side of it. */
 export type RevisionRow = { title: string; detail: string; prev: boolean; next: boolean };
 
@@ -18,6 +19,9 @@ const TOOL_END = 0.84;
 const ARROW = 0.2;
 const LABEL = 0.34;
 const SPLIT = (1 + LABEL) / 2;
+/** The changes row has three choices. */
+const THIRD = (1 - LABEL) / 3;
+const THIRDS = [LABEL + THIRD, LABEL + 2 * THIRD];
 /** Above the controller, tilted back towards the user's eyes; tune on the headset. */
 const OFFSET = new THREE.Vector3(0, 0.1, 0);
 const TILT = -Math.PI / 4;
@@ -39,7 +43,7 @@ export function buttonAt(u: number, v: number): PanelButton | null {
   if (v < REVISION_END) return u < ARROW ? 'rev-prev' : u > 1 - ARROW ? 'rev-next' : null;
   if (u < LABEL) return null;
   if (v < TOOL_END) return u < SPLIT ? 'pointer' : 'spray';
-  return u < SPLIT ? 'highlight-on' : 'highlight-off';
+  return u < THIRDS[0] ? 'changes-off' : u < THIRDS[1] ? 'changes-last' : 'changes-all';
 }
 
 /** Clockwise angle from the panel's "up" to the target, for a panel whose up and right axes are given in world space. */
@@ -79,14 +83,14 @@ const right = new THREE.Vector3();
 
 /**
  * The panel on the left controller, read like a wristwatch: the agent's latest message, a compass to the latest change,
- * stepping between revisions, the tool, and the change highlight. Anchored to the hand, so it never trails behind the head.
+ * stepping between revisions, the tool, and which changes are highlighted. Anchored to the hand, so it never trails behind the head.
  */
 export class ControllerPanel {
   private panel = new CanvasPanel(WIDTH, HEIGHT, { pixelsPerMetre: PIXELS_PER_METRE });
   private needle: THREE.Mesh;
   private state = {
     tool: 'pointer' as Tool,
-    highlight: true,
+    highlight: 'previous' as HighlightMode,
     message: null as { text: string; busy: boolean } | null,
     distance: null as string | null,
     revision: null as RevisionRow | null,
@@ -129,8 +133,8 @@ export class ControllerPanel {
     this.draw();
   }
 
-  setHighlight(on: boolean) {
-    this.state.highlight = on;
+  setHighlight(mode: HighlightMode) {
+    this.state.highlight = mode;
     this.draw();
   }
 
@@ -312,9 +316,10 @@ export class ControllerPanel {
     label('Tool', r1, t1);
     choice('pointer', 'Pointer', w * LABEL, w * SPLIT, r1, t1, tool === 'pointer');
     choice('spray', 'Spray', w * SPLIT, w, r1, t1, tool === 'spray');
-    label('Highlight', t1, h);
-    choice('highlight-on', 'On', w * LABEL, w * SPLIT, t1, h, highlight);
-    choice('highlight-off', 'Off', w * SPLIT, w, t1, h, !highlight);
+    label('Changes', t1, h);
+    choice('changes-off', 'Off', w * LABEL, w * THIRDS[0], t1, h, highlight === 'off');
+    choice('changes-last', 'Last', w * THIRDS[0], w * THIRDS[1], t1, h, highlight === 'previous');
+    choice('changes-all', 'All', w * THIRDS[1], w, t1, h, highlight === 'root');
     this.panel.refresh();
   }
 }

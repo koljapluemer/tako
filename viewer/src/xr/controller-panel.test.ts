@@ -16,13 +16,14 @@ describe('buttonAt', () => {
     expect(buttonAt(0.5, 0.6)).toBeNull();
   });
 
-  it('splits the bottom rows into a label and two choices', () => {
+  it('splits the bottom rows into a label and two or three choices', () => {
     expect(buttonAt(0.1, 0.75)).toBeNull();
     expect(buttonAt(0.5, 0.75)).toBe('pointer');
     expect(buttonAt(0.9, 0.75)).toBe('spray');
     expect(buttonAt(0.1, 0.9)).toBeNull();
-    expect(buttonAt(0.5, 0.9)).toBe('highlight-on');
-    expect(buttonAt(0.9, 1)).toBe('highlight-off');
+    expect(buttonAt(0.4, 0.9)).toBe('changes-off');
+    expect(buttonAt(0.65, 0.9)).toBe('changes-last');
+    expect(buttonAt(0.95, 1)).toBe('changes-all');
   });
 
   it('ignores points off the panel', () => {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { LoadedModel } from '../model';
+import type { HighlightMode } from '../change-highlight';
 import type { Sample } from '../samples';
 import { formatAge, type Version, type VersionSource } from '../versions';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
@@ -103,9 +104,9 @@ export class XRWalk {
   private tool: Tool = 'pointer';
   private controllerPanel = new ControllerPanel();
   /** Kept between sessions; only applies while in VR. */
-  private highlight = true;
-  /** Called when the change highlight is switched on or off. */
-  onHighlight: (on: boolean) => void = () => {};
+  private highlight: HighlightMode = 'previous';
+  /** Called when the highlighted changes are switched: the last edit's, all since the original, or none. */
+  onChanges: (mode: HighlightMode) => void = () => {};
   /** The latest edit's bounds, until the next edit or model switch. */
   private change: { box: THREE.Box3; centre: THREE.Vector3 } | null = null;
   private messageBusy = false;
@@ -261,12 +262,12 @@ export class XRWalk {
       this.feedback(button === this.tool ? 'disabled' : button === 'spray' ? 'toggleOn' : 'toggleOff');
       this.tool = button;
       this.controllerPanel.setTool(button);
-    } else if (button === 'highlight-on' || button === 'highlight-off') {
-      const on = button === 'highlight-on';
-      this.feedback(on === this.highlight ? 'disabled' : on ? 'toggleOn' : 'toggleOff');
-      this.highlight = on;
+    } else if (button === 'changes-off' || button === 'changes-last' || button === 'changes-all') {
+      const mode: HighlightMode = button === 'changes-off' ? 'off' : button === 'changes-last' ? 'previous' : 'root';
+      this.feedback(mode === this.highlight ? 'disabled' : mode === 'off' ? 'toggleOff' : 'toggleOn');
+      this.highlight = mode;
       this.controllerPanel.setHighlight(this.highlight);
-      this.onHighlight(this.highlight);
+      this.onChanges(this.highlight);
     } else if (button === 'rev-prev' || button === 'rev-next') {
       this.feedback('press');
       void this.stepRevision(button === 'rev-prev' ? -1 : 1);
@@ -421,7 +422,8 @@ export class XRWalk {
     this.spaceReady = false;
     this.tool = 'pointer';
     this.controllerPanel.setTool(this.tool);
-    this.onHighlight(this.highlight);
+    this.controllerPanel.setHighlight(this.highlight);
+    this.onChanges(this.highlight);
     if (import.meta.env.DEV) this.sound.retune(loadTuning());
     this.sound.unlock();
     this.sound.enabled = true;
@@ -466,8 +468,8 @@ export class XRWalk {
     this.station.close();
     this.controllerPanel.attach(null);
     this.clearChange();
-    // The setting is the headset's; the desktop always highlights.
-    this.onHighlight(true);
+    // The setting is the headset's; the desktop always shows the last edit.
+    this.onChanges('previous');
     this.rig.position.set(0, 0, 0);
     this.rig.rotation.set(0, 0, 0);
     camera.position.copy(desktop.position);

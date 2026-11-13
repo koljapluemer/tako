@@ -1,6 +1,7 @@
 import type { PaintedColor, Vec3 } from './xr/paint-log';
 import type { SerializedBVH } from 'three-mesh-bvh';
 import type { NavLevel, NavPoint } from './nav/points';
+import type { ChangeKind, ChangeMark, ChangeMode } from './change-set';
 
 export const PROTOCOL_VERSION = 1 as const;
 export type Rgba = [number, number, number, number];
@@ -12,11 +13,22 @@ export type RenderPart = {
   positions: Float32Array;
   normals: Float32Array;
   indices: Uint32Array;
-  /** Set on standalone meshes only; merged batches hold many elements. */
+  /** Set on individual meshes (doors) only; merged batches hold many elements. */
   expressID: number | null;
   door: boolean;
   /** Spatial cell of a door: set on individual doors and on the merged batch that stands in for them at a distance. */
   doorCell: string | null;
+  /** Set on batches of changed elements: how each comparison marks every element in the batch. */
+  change: ChangeMark | null;
+};
+
+/** Removed elements, merged, from the revision `mode` compares against. */
+export type GhostPart = { mode: ChangeMode; positions: Float32Array; normals: Float32Array; indices: Uint32Array };
+
+export type LoadChanges = {
+  /** [expressID, mark in `previous`, mark in `root`] */
+  marks: Array<[number, ChangeKind | null, ChangeKind | null]>;
+  ghosts: GhostPart[];
 };
 
 export type CollisionPart = {
@@ -45,6 +57,7 @@ export type LoadResult = {
   coordination: number[];
   /** Pass to a `navigation` request; a later load makes it stale. */
   navToken: number;
+  changes: LoadChanges;
 };
 
 /** `rangeIds` in `mesh` hold connected-component ranks; 0 is the largest walkable area. */
@@ -120,8 +133,8 @@ type RequestBase = { protocolVersion: typeof PROTOCOL_VERSION; id: number };
 export type WorkerRequest =
   | (RequestBase & { type: 'listProjects' })
   | (RequestBase & { type: 'importProject'; name: string; data: ArrayBuffer })
-  | (RequestBase & { type: 'openProject'; projectId: string; standalone: number[] })
-  | (RequestBase & { type: 'render'; standalone: number[] })
+  | (RequestBase & { type: 'openProject'; projectId: string })
+  | (RequestBase & { type: 'render' })
   | (RequestBase & { type: 'inspect'; expressID: number })
   | (RequestBase & { type: 'query'; query: AgentQuery })
   | (RequestBase & { type: 'select'; expressID: number | null })

@@ -10,7 +10,7 @@ import { VoiceAgent } from './voice-agent';
 import { fetchSample, SAMPLES, type Sample } from './samples';
 import { ModelCache, type VersionSource } from './versions';
 import { XRWalk } from './xr/session';
-import { ChangeHighlight, highlightMaterial } from './change-highlight';
+import { ChangeHighlight, isChangeMaterial } from './change-highlight';
 
 const statusEl = document.getElementById('status')!;
 const setStatus = (msg: string) => (statusEl.textContent = msg);
@@ -43,13 +43,13 @@ window.addEventListener('resize', () => {
 });
 
 const xr = new XRWalk(renderer, scene, camera);
-xr.onHighlight = (on) => changes.setEnabled(on);
+xr.onChanges = (mode) => changes.setMode(mode);
 xr.onExit = (reframe) => {
   if (reframe && current) frameObject(current.group);
 };
 
 renderer.setAnimationLoop(() => {
-  changes.update(performance.now(), current?.group ?? null);
+  changes.update(current);
   if (xr.presenting) xr.update();
   else controls.update();
   renderer.render(scene, camera);
@@ -70,11 +70,13 @@ function frameObject(obj: THREE.Object3D) {
 type ModelChange = { rev: number; summary: string; changed: number[] } | null;
 
 const changes = new ChangeHighlight();
+scene.add(changes.ghosts);
 let current: LoadedModel | null = null;
 let activeDocument: DocumentSummary | null = null;
 let loading = Promise.resolve();
 
-function disposeModel({ group, collision, nav }: LoadedModel) {
+function disposeModel(model: LoadedModel) {
+  const { group, collision, nav } = model;
   const mats = new Set<THREE.Material>();
   group.traverse((o) => {
     if (o instanceof THREE.Mesh) {
@@ -83,7 +85,8 @@ function disposeModel({ group, collision, nav }: LoadedModel) {
       if (o.userData.baseMaterial) mats.add(o.userData.baseMaterial as THREE.Material);
     }
   });
-  mats.forEach((m) => m !== highlightMaterial && m.dispose());
+  mats.forEach((m) => !isChangeMaterial(m) && m.dispose());
+  for (const { mesh } of model.changes.ghosts) mesh.geometry.dispose();
   collision.dispose();
   nav?.dispose();
 }
@@ -120,13 +123,11 @@ function show(opened: Promise<OpenedDocument>, change: ModelChange, refocus: boo
       modelCache.put(document.id, document.revision, model, model);
       if (refocus) selectionMarker.visible = false;
       if (refocus && !xr.presenting) frameObject(model.group);
-      if (change && change.changed.length) {
-        const box = changes.show(model.group, change.changed);
-        if (box) xr.setChange(box);
-      } else if (!change) {
-        changes.clear();
-        xr.clearChange();
-      }
+      // Every revision shows its own changes; only a new edit points the user at them.
+      changes.show(model);
+      const box = change ? changes.latestBounds() : null;
+      if (box) xr.setChange(box);
+      else if (!change) xr.clearChange();
       // Paint on anything an edit touched is stale; undo, revision jumps and new buildings make all of it stale.
       if (change) xr.spray.dropColorsTouching(change.changed);
       else xr.spray.clear();
@@ -220,7 +221,7 @@ async function openSample(sample: Sample) {
   xr.notify(`Loading ${sample.name}…`, 'working');
   const opened = (async () => {
     const stored = (await listProjects()).some((p) => p.id === sample.file);
-    if (stored) return openProject(sample.file, [], setStatus);
+    if (stored) return openProject(sample.file, setStatus);
     return importProject(await fetchSample(sample, setStatus), setStatus);
   })();
   show(opened, null, true);

@@ -10,8 +10,9 @@ import type { Vec3 } from './xr/paint-log';
 import {
   IFCBUILDINGSTOREY, IFCGEOMETRICREPRESENTATIONCONTEXT, IFCSPACE, IFCCARTESIANTRANSFORMATIONOPERATOR3DNONUNIFORM,
   IFCRELAGGREGATES, IFCRELCONTAINEDINSPATIALSTRUCTURE,
-  IFCREAL, IFCRELDEFINESBYPROPERTIES, IFCRELDEFINESBYTYPE, IFCRELFILLSELEMENT, IFCRELVOIDSELEMENT, IFCSIUNIT, IFCSITE, IfcAPI,
+  IFCREAL, IFCRELDEFINESBYPROPERTIES, IFCRELDEFINESBYTYPE, IFCRELFILLSELEMENT, IFCRELVOIDSELEMENT, IFCSIUNIT, IFCSITE, IFCPRODUCT, IFCOPENINGELEMENT, IfcAPI,
 } from 'web-ifc';
+import { idsMarked, marksFor, type ChangeMark, type ChangeMode, type EditDiff } from './change-set';
 import { openingsFreedBy, type Filling } from './delete-targets';
 import { classify, isDoor, isFurniture, isSlab, isStair } from './ifc-classes';
 import {
@@ -22,7 +23,7 @@ import { footprint } from './plan-footprint';
 import { holdsModel, kitHelp, primeScripts, runScript, type ScriptGeometry } from './python/client';
 import { PROTOCOL_VERSION, type AgentQuery, type CommandResult, type DocumentCommand, type NavBuild, type TextReplacement } from './worker-protocol';
 import type {
-  Box2, CollisionPart, DocumentSummary, ElementInfo, LoadResult, RenderPart, RevisionInfo, Rgba, StoreyInfo,
+  Box2, CollisionPart, DocumentSummary, ElementInfo, GhostPart, LoadChanges, LoadResult, RenderPart, RevisionInfo, Rgba, StoreyInfo,
   WorkerRequest, WorkerResponse,
 } from './worker-protocol';
 
@@ -326,15 +327,25 @@ async function navigation(token: number): Promise<{ result: NavBuild; transfer: 
   return { result: { mesh: buildCollision(chunks, transfer), points, levels }, transfer: [...transfer] };
 }
 
-async function openData(data: Uint8Array, standaloneIds: number[]): Promise<{ result: LoadResult; transfer: Transferable[] }> {
+/** Marks for the revision the open document is at. */
+function currentMarks(): Map<number, ChangeMark> {
+  return manifest ? marksFor(history.map((entry) => entry.diff), manifest.cursor) : new Map();
+}
+
+const highlighted = (mark: ChangeMark | undefined) =>
+  mark != null && ((mark.previous != null && mark.previous !== 'removed') || (mark.root != null && mark.root !== 'removed'));
+
+/** `marks` null: nobody will see this render, so changes are neither batched apart nor ghosted. */
+async function openData(data: Uint8Array, marks: Map<number, ChangeMark> | null): Promise<{ result: LoadResult; transfer: Transferable[] }> {
   await ready;
   deferred = null;
 
   post({ type: 'progress', message: 'Parsing IFC…' });
   const modelID = openIfc(data, 'load');
 
-  const standalone = new Set(standaloneIds);
   const batches = new Map<string, { color: Rgba; chunks: Chunk[] }>();
+  // Batched by how they are marked, not one mesh each: a long run of edits must not cost a draw call per element.
+  const changeBatches = new Map<string, { color: Rgba; change: ChangeMark; chunks: Chunk[] }>();
   const doorBatches = new Map<string, { color: Rgba; cell: string; chunks: Chunk[] }>();
   const single: RenderPart[] = [];
   const floorChunks: Chunk[] = [];
@@ -356,6 +367,8 @@ async function openData(data: Uint8Array, standaloneIds: number[]): Promise<{ re
     const walk = classify(type, () => api.GetLine(modelID, expressID).PredefinedType?.value);
     const door = isDoor(type);
     const furniture = isFurniture(type);
+    const mark = marks?.get(expressID);
+    const changed = !door && highlighted(mark);
     if (type === IFCSITE) terrain.add(expressID);
     const placed = flatMesh.geometries;
     for (let i = 0; i < placed.size(); i++) {
@@ -374,14 +387,17 @@ async function openData(data: Uint8Array, standaloneIds: number[]): Promise<{ re
         doorIds.add(expressID);
       }
       if (furniture) furnitureBounds.push(boundsOf(chunk.positions));
-      if (door || standalone.has(expressID)) {
-        single.push({ color, positions: chunk.positions, normals: chunk.normals, indices: chunk.indices, expressID, door, doorCell: door ? cell : null });
-        if (door) {
-          const key = `${color.join(',')}|${cell}`;
-          let batch = doorBatches.get(key);
-          if (!batch) doorBatches.set(key, (batch = { color, cell, chunks: [] }));
-          batch.chunks.push(chunk);
-        }
+      if (door) {
+        single.push({ color, positions: chunk.positions, normals: chunk.normals, indices: chunk.indices, expressID, door, doorCell: cell, change: null });
+        const key = `${color.join(',')}|${cell}`;
+        let batch = doorBatches.get(key);
+        if (!batch) doorBatches.set(key, (batch = { color, cell, chunks: [] }));
+        batch.chunks.push(chunk);
+      } else if (changed) {
+        const key = `${color.join(',')}|${mark!.previous}|${mark!.root}`;
+        let batch = changeBatches.get(key);
+        if (!batch) changeBatches.set(key, (batch = { color, change: mark!, chunks: [] }));
+        batch.chunks.push(chunk);
       } else {
         const key = `${color.join(',')}|${cell}`;
         let batch = batches.get(key);
@@ -446,11 +462,14 @@ async function openData(data: Uint8Array, standaloneIds: number[]): Promise<{ re
   post({ type: 'progress', message: 'Preparing model…' });
   const transfer = new Set<ArrayBuffer>();
   const render: RenderPart[] = [...batches.values()].map(({ color, chunks }) => ({
-    color, ...concat(chunks, true), expressID: null, door: false, doorCell: null,
+    color, ...concat(chunks, true), expressID: null, door: false, doorCell: null, change: null,
   }));
+  for (const { color, change, chunks } of changeBatches.values()) {
+    render.push({ color, ...concat(chunks, true), expressID: null, door: false, doorCell: null, change });
+  }
   render.push(...single);
   for (const { color, cell, chunks } of doorBatches.values()) {
-    render.push({ color, ...concat(chunks, true), expressID: null, door: false, doorCell: cell });
+    render.push({ color, ...concat(chunks, true), expressID: null, door: false, doorCell: cell, change: null });
   }
   for (const part of render) {
     transfer.add(part.positions.buffer as ArrayBuffer);
@@ -474,17 +493,99 @@ async function openData(data: Uint8Array, standaloneIds: number[]): Promise<{ re
   };
   navToken += 1;
 
+  const coordinationMatrix = Array.from(api.GetCoordinationMatrix(modelID));
+  const changes: LoadChanges = { marks: [], ghosts: [] };
+  if (marks && marks.size && manifest) {
+    changes.marks = [...marks].map(([id, mark]) => [id, mark.previous, mark.root]);
+    changes.ghosts = await ghostParts(manifest, marks, coordinationMatrix);
+    for (const ghost of changes.ghosts) {
+      transfer.add(ghost.positions.buffer as ArrayBuffer);
+      transfer.add(ghost.normals.buffer as ArrayBuffer);
+      transfer.add(ghost.indices.buffer as ArrayBuffer);
+    }
+  }
+
   const result: LoadResult = {
     render,
     floor: buildCollision(floorChunks, transfer),
     solid: buildCollision(solidChunks, transfer),
     storeys,
     terrain: [...terrain],
-    coordination: Array.from(api.GetCoordinationMatrix(modelID)),
+    coordination: coordinationMatrix,
     navToken,
+    changes,
   };
   if (scriptsWanted) schedulePrime();
   return { result, transfer: [...transfer] };
+}
+
+// --- removed elements -----------------------------------------------------------
+/** Revision 0 never changes, so its removed elements are kept once streamed, untransformed by any coordination. */
+let originalChunks: { key: string; chunks: Map<number, Chunk[]> } | null = null;
+
+/** Streams `ids` out of a stored revision opened beside the current model, in IFC coordinates (no shift to the origin). */
+async function streamRevision(project: ProjectManifest, revision: number, ids: number[]): Promise<Map<number, Chunk[]>> {
+  const out = new Map<number, Chunk[]>(ids.map((id) => [id, []]));
+  const modelID = api.OpenModel(await loadRevision(project.id, revision), { COORDINATE_TO_ORIGIN: false });
+  if (modelID < 0) throw new Error(`revision ${revision} failed to open for removed elements`);
+  try {
+    api.StreamMeshes(modelID, ids, (flatMesh) => {
+      const placed = flatMesh.geometries;
+      for (let i = 0; i < placed.size(); i++) {
+        const pg = placed.get(i);
+        const geom = api.GetGeometry(modelID, pg.geometryExpressID);
+        const verts = api.GetVertexArray(geom.GetVertexData(), geom.GetVertexDataSize());
+        const indices = api.GetIndexArray(geom.GetIndexData(), geom.GetIndexDataSize());
+        geom.delete();
+        out.get(flatMesh.expressID)?.push(bake(verts, indices, Array.from(pg.flatTransformation), flatMesh.expressID));
+      }
+    });
+  } finally {
+    api.CloseModel(modelID);
+  }
+  return out;
+}
+
+async function removedChunks(project: ProjectManifest, revision: number, ids: number[]): Promise<Chunk[]> {
+  if (revision !== 0) return [...(await streamRevision(project, revision, ids)).values()].flat();
+  const key = `${project.id}:${project.sourceFingerprint}`;
+  if (originalChunks?.key !== key) originalChunks = { key, chunks: new Map() };
+  const cache = originalChunks.chunks;
+  const missing = ids.filter((id) => !cache.has(id));
+  if (missing.length) for (const [id, chunks] of await streamRevision(project, 0, missing)) cache.set(id, chunks);
+  return ids.flatMap((id) => cache.get(id) ?? []);
+}
+
+/** Moves IFC-coordinate chunks into the viewer frame of the model on screen. */
+function coordinate(chunks: Chunk[], coordination: number[]): Chunk[] {
+  const matrix = new Matrix4().fromArray(coordination);
+  const p = new Vector3();
+  return chunks.map((chunk) => {
+    const positions = new Float32Array(chunk.positions.length);
+    for (let i = 0; i < positions.length; i += 3) {
+      p.set(chunk.positions[i], chunk.positions[i + 1], chunk.positions[i + 2]).applyMatrix4(matrix);
+      positions.set([p.x, p.y, p.z], i);
+    }
+    // The coordination only translates, so normals and winding carry over.
+    return { ...chunk, positions };
+  });
+}
+
+/** One merged ghost per comparison that removed something, taken from the revision it compares against. */
+async function ghostParts(project: ProjectManifest, marks: Map<number, ChangeMark>, coordination: number[]): Promise<GhostPart[]> {
+  const parts: GhostPart[] = [];
+  const baselines: Record<ChangeMode, number> = { previous: project.cursor - 1, root: 0 };
+  for (const mode of ['previous', 'root'] as const) {
+    const ids = idsMarked(marks, mode, 'removed');
+    if (!ids.length || baselines[mode] < 0) continue;
+    try {
+      const chunks = coordinate(await removedChunks(project, baselines[mode], ids), coordination);
+      if (chunks.length) parts.push({ mode, ...concat(chunks, true) });
+    } catch (error) {
+      console.warn('removed elements could not be drawn', error);
+    }
+  }
+  return parts;
 }
 
 /** Bounding boxes and plan footprints in IFC world metres, so Python needn't tessellate the model again. */
@@ -837,6 +938,12 @@ function applyCommand(command: Exclude<DocumentCommand, { kind: 'script' }>): Ap
     if (!command.params.confirmationToken) throw new Error('deletion requires a confirmation token');
     const targets = new Set(ids);
     const openings = openingsFreedBy(readFillings(openModel), targets).filter((opening) => !targets.has(opening));
+    // The hosts lose their holes: they change too.
+    const freed = new Set(openings);
+    const hosts = relationLines(openModel, IFCRELVOIDSELEMENT)
+      .filter((rel) => freed.has(rel.RelatedOpeningElement.value as number))
+      .map((rel) => rel.RelatingBuildingElement.value as number)
+      .filter((host) => !targets.has(host));
     openings.forEach((opening) => targets.add(opening));
     const all = api.GetAllLines(openModel);
     for (let i = 0; i < all.size(); i++) {
@@ -866,7 +973,7 @@ function applyCommand(command: Exclude<DocumentCommand, { kind: 'script' }>): Ap
     }
     targets.forEach((id) => api.DeleteLine(openModel!, id));
     const withOpenings = openings.length ? ` and ${openings.length} opening(s)` : '';
-    return { changed: [...targets], summary: `deleted ${ids.length} element(s)${withOpenings}` };
+    return { changed: [...targets, ...new Set(hosts)], summary: `deleted ${ids.length} element(s)${withOpenings}` };
   }
 
   if (command.kind === 'setProperty') {
@@ -1047,7 +1154,26 @@ function classDelta(before: Map<string, number>, after: Map<string, number>): Re
   return delta;
 }
 
-async function execute(command: DocumentCommand, standalone: number[] = [], title?: string) {
+/** Products an edit can add or remove; openings follow their fillings and would only clutter the diff. */
+function productIds(model: number): Set<number> {
+  const all = api.GetLineIDsWithType(model, IFCPRODUCT, true);
+  const openings = api.GetLineIDsWithType(model, IFCOPENINGELEMENT, true);
+  const skip = new Set(Array.from({ length: openings.size() }, (_, i) => openings.get(i)));
+  const ids = new Set<number>();
+  for (let i = 0; i < all.size(); i++) if (!skip.has(all.get(i))) ids.add(all.get(i));
+  return ids;
+}
+
+/** Added and removed come from the model itself; modified can only come from what the edit reports. */
+function editDiff(before: Set<number>, after: Set<number>, changed: number[]): EditDiff {
+  return {
+    added: [...after].filter((id) => !before.has(id)),
+    modified: [...new Set(changed)].filter((id) => before.has(id) && after.has(id)),
+    removed: [...before].filter((id) => !after.has(id)),
+  };
+}
+
+async function execute(command: DocumentCommand, title?: string) {
   const current = requireDocument();
   if (openModel == null) throw new ModelUnavailable();
   const timing: Record<string, number> = {};
@@ -1058,6 +1184,7 @@ async function execute(command: DocumentCommand, standalone: number[] = [], titl
     lapStarted = now;
   };
   const countsBefore = classCounts(openModel);
+  const productsBefore = productIds(openModel);
   const before = api.SaveModel(openModel);
   lap('snapshot_ms');
   let phase = 'apply command';
@@ -1069,19 +1196,21 @@ async function execute(command: DocumentCommand, standalone: number[] = [], titl
     lap('serialize_ms');
     // Saving is not sufficient: reopen the candidate before making it durable.
     phase = 'reopen candidate';
-    const class_delta = classDelta(countsBefore, classCounts(openIfc(saved, 'reopen edited model')));
+    const reopened = openIfc(saved, 'reopen edited model');
+    const class_delta = classDelta(countsBefore, classCounts(reopened));
+    const diff = editDiff(productsBefore, productIds(reopened), applied.changed);
     lap('reopen_ms');
     current.revision += 1;
     current.cursor = current.revision;
     current.updatedAt = new Date().toISOString();
     const commandId = crypto.randomUUID();
     history = history.slice(0, current.cursor - 1);
-    history.push({ commandId, revision: current.revision, summary: applied.summary, title, createdAt: current.updatedAt, changed: applied.changed, command });
+    history.push({ commandId, revision: current.revision, summary: applied.summary, title, createdAt: current.updatedAt, changed: applied.changed, diff, command });
     phase = 'persist candidate';
     await commitProject(current, history, saved);
     lap('persist_ms');
     phase = 'rebuild geometry';
-    const rendered = await render(standalone.length ? standalone : applied.changed);
+    const rendered = await render();
     lap('render_ms');
     const result: CommandResult = {
       ok: true, commandId, revision: current.revision, summary: applied.summary, changed: applied.changed,
@@ -1125,7 +1254,7 @@ async function revise(editId: string, values: Record<string, unknown>, replaceme
   current.revision = parent;
   current.cursor = parent;
   try {
-    return await execute(command, [], last.title);
+    return await execute(command, last.title);
   } catch (error) {
     current.revision = parent + 1;
     current.cursor = parent + 1;
@@ -1134,9 +1263,9 @@ async function revise(editId: string, values: Record<string, unknown>, replaceme
   }
 }
 
-async function render(standalone: number[]) {
+async function render() {
   if (openModel == null) throw new ModelUnavailable();
-  return openData(api.SaveModel(openModel), standalone);
+  return openData(api.SaveModel(openModel), currentMarks());
 }
 
 function revisions(): RevisionInfo[] {
@@ -1154,13 +1283,13 @@ async function moveToRevision(current: ProjectManifest, target: number, parse: b
   current.revision = target;
   current.cursor = target;
   current.updatedAt = new Date().toISOString();
-  const opened = parse ? await openData(data, []) : null;
+  const opened = parse ? await openData(data, currentMarks()) : null;
   await saveManifest(current);
   return { data, opened };
 }
 
 async function ensureOpen() {
-  if (deferred) await openData(deferred, []);
+  if (deferred) await openData(deferred, null);
 }
 
 function post(message: WorkerResponse, transfer: Transferable[] = []) {
@@ -1180,7 +1309,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         post({ type: 'projects', id: request.id, projects: await listProjects() });
       } else if (request.type === 'importProject') {
         const data = new Uint8Array(request.data);
-        const opened = await openData(data, []);
+        const opened = await openData(data, null);
         const schema = api.GetModelSchema(openModel!);
         manifest = await importProject(request.name, data, schema);
         history = [];
@@ -1189,11 +1318,11 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         const project = await openProject(request.projectId);
         manifest = project.manifest;
         history = project.history;
-        const opened = await openData(project.data, request.standalone);
+        const opened = await openData(project.data, currentMarks());
         post({ type: 'opened', id: request.id, document: document(), result: opened.result }, opened.transfer);
       } else if (request.type === 'render') {
         await ensureOpen();
-        const rendered = await render(request.standalone);
+        const rendered = await render();
         post({ type: 'rendered', id: request.id, document: document(), result: rendered.result }, rendered.transfer);
       } else if (request.type === 'warmScripts') {
         scriptsWanted = true;
@@ -1221,7 +1350,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
       } else if (request.type === 'execute') {
         requireDocument(request.documentId, request.baseRevision);
         await ensureOpen();
-        const executed = await execute(request.command, [], request.title);
+        const executed = await execute(request.command, request.title);
         post({
           type: 'executed', id: request.id, document: document(), command: executed.command, result: executed.rendered.result,
         }, executed.rendered.transfer);

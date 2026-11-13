@@ -1,5 +1,6 @@
 import { SAMPLES } from './samples';
 import type { ProjectSummary } from './worker-protocol';
+import type { EditDiff } from './change-set';
 
 // projects/<sample file>/{manifest.json, history.json, revisions/NNNN.ifc}
 const ROOT = 'projects';
@@ -14,6 +15,8 @@ export type HistoryEntry = {
   title?: string;
   createdAt: string;
   changed: number[];
+  /** Missing on entries written before diffs were recorded. */
+  diff?: EditDiff;
   command: unknown;
 };
 

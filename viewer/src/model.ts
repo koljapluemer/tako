@@ -6,6 +6,8 @@ import {
   type AgentQuery, type DocumentCommand, type DocumentSummary, type LoadResult, type ModelEvent, type ProjectSummary, type RevisionInfo, type TextReplacement,
   type StoreyInfo, type WorkerRequest, type WorkerResponse,
 } from './worker-protocol';
+import type { ChangeMark, ChangeMode } from './change-set';
+import { removedMaterial } from './change-highlight';
 
 export type DoorInfo = { mesh: THREE.Mesh; box: THREE.Box3; material: THREE.MeshLambertMaterial; baseOpacity: number };
 
@@ -28,6 +30,8 @@ export type LoadedModel = {
   storeys: StoreyInfo[];
   terrain: Set<number>;
   coordination: number[];
+  /** How this revision differs from the one before it and from the original; ghosts are not in `group`. */
+  changes: { marks: Map<number, ChangeMark>; ghosts: Array<{ mode: ChangeMode; mesh: THREE.Mesh }> };
 };
 
 const worker = new Worker(new URL('./ifc-worker.ts', import.meta.url), { type: 'module' });
@@ -126,6 +130,7 @@ function build(result: LoadResult): LoadedModel {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.matrixAutoUpdate = false;
     if (part.expressID != null) mesh.userData.expressID = part.expressID;
+    if (part.change) mesh.userData.change = part.change;
     group.add(mesh);
 
     if (part.door) {
@@ -144,6 +149,19 @@ function build(result: LoadResult): LoadedModel {
     }
   }
 
+  const ghosts = result.changes.ghosts.map(({ mode, positions, normals, indices }) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    const mesh = new THREE.Mesh(geometry, removedMaterial);
+    mesh.matrixAutoUpdate = false;
+    // Drawn after the building so it shows through nothing but reads as see-through over what's behind it.
+    mesh.renderOrder = 1;
+    return { mode, mesh };
+  });
+  const marks = new Map(result.changes.marks.map(([id, previous, root]) => [id, { previous, root }]));
+
   return {
     group,
     collision: new Collision(result.floor, result.solid),
@@ -152,12 +170,14 @@ function build(result: LoadResult): LoadedModel {
     points: [],
     levels: [],
     navLoaded: false,
-    bytes: result.render.reduce((sum, part) => sum + part.positions.byteLength + part.normals.byteLength + part.indices.byteLength, 0),
+    bytes: [...result.render, ...result.changes.ghosts]
+      .reduce((sum, part) => sum + part.positions.byteLength + part.normals.byteLength + part.indices.byteLength, 0),
     doors,
     doorCells: [...cells.values()],
     storeys: result.storeys,
     terrain: new Set(result.terrain),
     coordination: result.coordination,
+    changes: { marks, ghosts },
   };
 }
 
@@ -183,9 +203,9 @@ export async function importProject(file: File, progress: (message: string) => v
   return { document: reply.document, model: build(reply.result) };
 }
 
-export async function openProject(projectId: string, standalone: number[], progress: (message: string) => void): Promise<OpenedDocument> {
+export async function openProject(projectId: string, progress: (message: string) => void): Promise<OpenedDocument> {
   onProgress = progress;
-  const reply = await request<Extract<Reply, { type: 'opened' }>>({ type: 'openProject', projectId, standalone });
+  const reply = await request<Extract<Reply, { type: 'opened' }>>({ type: 'openProject', projectId });
   workerDocument = reply.document;
   return { document: reply.document, model: build(reply.result) };
 }

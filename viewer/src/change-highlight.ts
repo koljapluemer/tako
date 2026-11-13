@@ -1,68 +1,102 @@
 import * as THREE from 'three';
+import type { ChangeKind, ChangeMark, ChangeMode } from './change-set';
+import type { LoadedModel } from './model';
 
-/** Shared by every highlighted mesh, and never disposed with a model. */
-export const highlightMaterial = new THREE.MeshLambertMaterial({
-  color: 0xff8a1f, emissive: 0x7a3300, side: THREE.DoubleSide,
+/** Which comparison is painted, or none. */
+export type HighlightMode = ChangeMode | 'off';
+
+const solid = (color: number, emissive: number) =>
+  new THREE.MeshLambertMaterial({ color, emissive, side: THREE.DoubleSide });
+
+// Shared by every highlighted mesh, and never disposed with a model.
+export const addedMaterial = solid(0x22c55e, 0x0b4d22);
+export const modifiedMaterial = solid(0xfacc15, 0x5c4a00);
+/** See-through, writing no depth: a removed element must not hide what replaced it or stands behind it. */
+export const removedMaterial = new THREE.MeshLambertMaterial({
+  color: 0xef4444, emissive: 0x5a0f0f, side: THREE.DoubleSide, transparent: true, opacity: 0.3, depthWrite: false,
 });
+export const isChangeMaterial = (material: THREE.Material) =>
+  material === addedMaterial || material === modifiedMaterial || material === removedMaterial;
+
+const materialFor = (kind: ChangeKind | null | undefined) =>
+  kind === 'added' ? addedMaterial : kind === 'modified' ? modifiedMaterial : null;
+
+/** How `mesh` is marked in `mode`: batches carry their mark, individual meshes (doors) are looked up by id. */
+function kindOf(mesh: THREE.Mesh, marks: Map<number, ChangeMark>, mode: ChangeMode): ChangeKind | null {
+  const batch = mesh.userData.change as ChangeMark | undefined;
+  if (batch) return batch[mode];
+  const id = mesh.userData.expressID as number | undefined;
+  return id == null ? null : (marks.get(id)?.[mode] ?? null);
+}
 
 /**
- * The elements the latest edit touched, shown with a pulsing material until the next edit replaces them.
- * Only the user turns it off, and turning it off keeps track of the change so it can be turned back on.
+ * What the revision on screen added (green), modified (yellow) and removed (red ghosts), against the revision
+ * before it or against the original. Switching mode or turning it off keeps the marks, so it can come back.
  */
 export class ChangeHighlight {
-  private model: THREE.Group | null = null;
-  private ids = new Set<number>();
+  /** Holds the ghosts on show; add it to the scene once. */
+  readonly ghosts = new THREE.Group();
+  private model: LoadedModel | null = null;
   private hits: THREE.Mesh[] = [];
-  private enabled = true;
+  private mode: HighlightMode = 'previous';
 
-  /** Returns the changed elements' bounds, or null when none of them has geometry. */
-  show(model: THREE.Group, ids: number[]): THREE.Box3 | null {
+  show(model: LoadedModel) {
     this.clear();
     this.model = model;
-    this.ids = new Set(ids);
+    this.apply();
+  }
+
+  /** What the latest edit added, modified and removed, whatever the mode; null when none of it has geometry. */
+  latestBounds(): THREE.Box3 | null {
+    if (!this.model) return null;
+    const { group, changes } = this.model;
     const box = new THREE.Box3();
-    model.updateMatrixWorld(true);
-    this.each((mesh) => box.expandByObject(mesh));
-    if (this.enabled) this.apply();
+    group.updateMatrixWorld(true);
+    group.traverse((o) => {
+      if (o instanceof THREE.Mesh && materialFor(kindOf(o, changes.marks, 'previous'))) box.expandByObject(o);
+    });
+    for (const { mode, mesh } of changes.ghosts) if (mode === 'previous') box.expandByObject(mesh);
     return box.isEmpty() ? null : box;
   }
 
-  setEnabled(on: boolean) {
-    this.enabled = on;
-    if (on) this.apply();
-    else this.restore();
+  setMode(mode: HighlightMode) {
+    if (mode === this.mode) return;
+    this.restore();
+    this.mode = mode;
+    this.apply();
   }
 
   clear() {
     this.restore();
     this.model = null;
-    this.ids.clear();
   }
 
   /** Call every frame. `current` is the model on screen; a highlight on any other is dropped. */
-  update(now: number, current: THREE.Group | null) {
-    if (!this.model) return;
-    if (this.model !== current) return this.clear();
-    highlightMaterial.emissiveIntensity = 0.6 + 0.4 * Math.sin(now / 150);
-  }
-
-  private each(visit: (mesh: THREE.Mesh) => void) {
-    this.model?.traverse((o) => {
-      if (o instanceof THREE.Mesh && this.ids.has(o.userData.expressID)) visit(o);
-    });
+  update(current: LoadedModel | null) {
+    if (this.model && this.model !== current) this.clear();
   }
 
   private apply() {
-    if (this.hits.length) return;
-    this.each((mesh) => {
-      mesh.userData.baseMaterial = mesh.material;
-      mesh.material = highlightMaterial;
-      this.hits.push(mesh);
+    const model = this.model;
+    const mode = this.mode;
+    if (!model || mode === 'off') return;
+    model.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const material = materialFor(kindOf(o, model.changes.marks, mode));
+      if (!material) return;
+      o.userData.baseMaterial = o.material;
+      o.material = material;
+      this.hits.push(o);
     });
+    for (const ghost of model.changes.ghosts) if (ghost.mode === mode) this.ghosts.add(ghost.mesh);
   }
 
   private restore() {
-    for (const mesh of this.hits) mesh.material = mesh.userData.baseMaterial;
+    for (const mesh of this.hits) {
+      mesh.material = mesh.userData.baseMaterial;
+      delete mesh.userData.baseMaterial;
+    }
     this.hits = [];
+    this.ghosts.clear();
   }
 }

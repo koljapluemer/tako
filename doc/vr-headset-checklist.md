@@ -69,7 +69,10 @@ Needs a building with at least two revisions on the headset.
 - [ ] The panel sits above the left controller, reads clearly when you look at your wrist and is easy to hit with the right ray, without blocking the left beam or the view. Tune `OFFSET`, `TILT` and the size (`viewer/src/xr/controller-panel.ts`).
 - [ ] With only the right controller tracked, the panel moves to it.
 - [ ] Spray shows the can on the right controller, its band in the next colour; Pointer hides it again.
-- [ ] Highlight Off restores the normal materials straight away, and a following edit is not highlighted. Leaving VR turns the highlight back on for the desktop.
+- [ ] Changes Off restores the normal materials straight away, and a following edit is not highlighted. Leaving VR goes back to Last for the desktop.
+- [ ] Last shows the latest edit: added elements green, modified yellow, removed ones as see-through red ghosts. All shows everything since the original; an element added and later removed shows nothing there.
+- [ ] Green, yellow and red are easy to tell apart from the building's own colours, and a ghost doesn't hide what's behind it.
+- [ ] Undo, redo and stepping revisions on the wrist show that revision's own changes.
 
 ### Agent messages and the latest change
 - [ ] Agent messages appear at the top of the wrist panel, with a blue bar while it works, wrapping onto up to four lines. Pressing a finished message clears it; a working one can't be cleared.
