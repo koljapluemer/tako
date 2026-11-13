@@ -269,8 +269,3 @@ export async function jumpToRevision(
   workerDocument = reply.document;
   return { document: reply.document, model: reuse ?? build(reply.result!) };
 }
-
-export async function exportModel(): Promise<{ name: string; data: ArrayBuffer }> {
-  const reply = await request<Extract<Reply, { type: 'exported' }>>({ type: 'exportProject' });
-  return { name: reply.name, data: reply.data };
-}

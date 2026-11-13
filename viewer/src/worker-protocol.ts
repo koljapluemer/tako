@@ -138,7 +138,6 @@ export type WorkerRequest =
   | (RequestBase & { type: 'inspect'; expressID: number })
   | (RequestBase & { type: 'query'; query: AgentQuery })
   | (RequestBase & { type: 'select'; expressID: number | null })
-  | (RequestBase & { type: 'exportProject' })
   | (RequestBase & { type: 'execute'; documentId: string; baseRevision: number; command: DocumentCommand; title?: string })
   | (RequestBase & { type: 'revise'; documentId: string; baseRevision: number; editId: string; values: Record<string, unknown>; replacements: TextReplacement[] })
   | (RequestBase & { type: 'undo'; documentId: string; baseRevision: number })
@@ -165,7 +164,6 @@ export type WorkerResponse =
   | { type: 'inspected'; id: number; info: ElementInfo | null }
   | { type: 'queried'; id: number; result: unknown }
   | { type: 'selected'; id: number }
-  | { type: 'exported'; id: number; name: string; data: ArrayBuffer }
   | { type: 'executed'; id: number; document: DocumentSummary; command: CommandResult; result: LoadResult }
   | { type: 'navigated'; id: number; result: NavBuild }
   | { type: 'warmed'; id: number }

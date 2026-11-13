@@ -14,8 +14,7 @@ just up
 
 First copy `.env.example` to `.env` and set at least `TAKO_PASSWORD`. Open
 `http://localhost:5173` and log in with it. Each building's revisions stay in that
-browser profile; download the IFC from the start page to make an ordinary file
-backup.
+browser profile.
 
 For a standalone headset on the same LAN:
 

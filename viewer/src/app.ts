@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  changeRevision, exportModel, importProject, jumpToRevision, listProjects, listRevisions, loadNavigation, openProject,
+  changeRevision, importProject, jumpToRevision, listProjects, listRevisions, loadNavigation, openProject,
   executeCommand, modelEvents, onModelEvent, queryDocument, reviseEdit, warmScripts, type LoadedModel, type OpenedDocument,
 } from './model';
 import type { DocumentSummary } from './worker-protocol';
@@ -95,7 +95,6 @@ function show(opened: Promise<OpenedDocument>, change: ModelChange, refocus: boo
         model.group.updateMatrixWorld(true);
         current = model;
         activeDocument = document;
-        exportButton.disabled = false;
         xr.setModel(model, refocus);
         if (previous) {
           scene.remove(previous.group);
@@ -152,18 +151,6 @@ async function openSample(sample: Sample) {
 }
 
 xr.setSamples(SAMPLES, (sample) => void openSample(sample));
-
-// Projects live only in this browser's storage; downloading the IFC is the way to keep a copy.
-const exportButton = document.getElementById('export') as HTMLButtonElement;
-exportButton.hidden = false;
-exportButton.addEventListener('click', async () => {
-  if (!activeDocument) return;
-  const exported = await exportModel();
-  const url = URL.createObjectURL(new Blob([exported.data], { type: 'application/x-step' }));
-  const link = Object.assign(document.createElement('a'), { href: url, download: exported.name });
-  link.click();
-  URL.revokeObjectURL(url);
-});
 
 // --- revision switching ------------------------------------------------------
 // Latest wins: a selection made during a load replaces any waiting one, so rapid A/B doesn't queue up.

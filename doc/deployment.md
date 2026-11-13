@@ -57,8 +57,7 @@ docker compose ps
 ```
 
 Caddy terminates HTTPS, which WebXR and browser storage require. Each visitor
-imports IFC files into that browser's OPFS and downloads IFC backups from the
-start page.
+imports IFC files into that browser's OPFS.
 Removing a container does not affect browser projects; clearing browser site
 data does.
 

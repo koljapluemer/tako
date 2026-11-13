@@ -62,7 +62,7 @@ scene, preserving the XR session position.
 
 Everything 3D happens in WebXR on a standalone headset: viewing, walking,
 teleporting and talking to the agent. The flat page is only a password gate, a
-status line, the Enter VR button and an IFC download.
+status line and the Enter VR button.
 
 ## Current limits
 

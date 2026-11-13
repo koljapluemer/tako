@@ -1345,10 +1345,6 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
       } else if (request.type === 'select') {
         await saveFocus(requireDocument(), request.expressID);
         post({ type: 'selected', id: request.id });
-      } else if (request.type === 'exportProject') {
-        const current = requireDocument();
-        const data = await loadRevision(current.id, current.cursor);
-        post({ type: 'exported', id: request.id, name: current.name, data: data.buffer as ArrayBuffer }, [data.buffer as ArrayBuffer]);
       } else if (request.type === 'execute') {
         requireDocument(request.documentId, request.baseRevision);
         await ensureOpen();
