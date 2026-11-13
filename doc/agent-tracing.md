@@ -46,7 +46,7 @@ Phases of a `tool` event, in milliseconds:
 | `reopen_ms` | Reopening the edited model to confirm it parses |
 | `persist_ms` | Saving the revision to OPFS |
 | `render_ms` | Rebuilding all geometry |
-| `swap_ms` | Swapping the built geometry into the scene and refreshing the project picker |
+| `swap_ms` | Swapping the built geometry into the scene |
 | `pyodide_load_ms` | Python cold start, reported by the first script after it; usually absent, since Python starts when the agent connects |
 | `open_ms` | Python parsing the IFC; 0 when it reused the model it kept |
 | `index_ms` | Building `si`; 0 if the script didn't read it or reused the cached index |

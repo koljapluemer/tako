@@ -12,8 +12,9 @@ Requires Node 22+, [just](https://github.com/casey/just), and the `claude` CLI.
 just up
 ```
 
-Open `http://localhost:5173`, pick a building, then use Claude. Each building's
-revisions stay in that browser profile. Export the IFC to make an ordinary file
+First copy `.env.example` to `.env` and set at least `TAKO_PASSWORD`. Open
+`http://localhost:5173` and log in with it. Each building's revisions stay in that
+browser profile; download the IFC from the start page to make an ordinary file
 backup.
 
 For a standalone headset on the same LAN:

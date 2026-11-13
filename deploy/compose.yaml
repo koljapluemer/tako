@@ -13,25 +13,33 @@ services:
           - tako-viewer
       backend:
 
-  stt:
-    image: tako-stt:${TAKO_TAG:?set TAKO_TAG in .env}
+  api:
+    image: tako-api:${TAKO_TAG:?set TAKO_TAG in .env}
     restart: unless-stopped
     mem_limit: 64m
-    # Owns the secret file on the host, which is readable by nobody else.
+    # Owns the secret files on the host, which are readable by nobody else.
     user: ${TAKO_UID:?set TAKO_UID in .env}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
+      TAKO_PASSWORD_FILE: /run/secrets/tako_password
+      OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
       ELEVENLABS_API_KEY_FILE: /run/secrets/elevenlabs_api_key
     secrets:
+      - tako_password
+      - openai_api_key
       - elevenlabs_api_key
     networks:
       backend:
         aliases:
-          - tako-stt
+          - tako-api
 
 secrets:
+  tako_password:
+    file: ./tako_password
+  openai_api_key:
+    file: ./openai_api_key
   elevenlabs_api_key:
     file: ./elevenlabs_api_key
 

@@ -8,9 +8,9 @@ COPY viewer/src ./src
 COPY viewer/public ./public
 RUN npm run build
 
-FROM node:22-alpine AS stt
+FROM node:22-alpine AS api
 WORKDIR /app
-COPY stt/server.mjs ./
+COPY api/server.mjs ./
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8787/health || exit 1
 CMD ["node", "server.mjs"]
 

@@ -3,18 +3,22 @@ services:
     build: .
     restart: unless-stopped
 
-  tako-stt:
+  tako-api:
     build:
       context: .
-      target: stt
+      target: api
     restart: unless-stopped
     user: ${TAKO_UID:-1000}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
+      TAKO_PASSWORD_FILE: /run/secrets/tako_password
+      OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
       ELEVENLABS_API_KEY_FILE: /run/secrets/elevenlabs_api_key
     secrets:
+      - tako_password
+      - openai_api_key
       - elevenlabs_api_key
 
   caddy:
@@ -34,6 +38,10 @@ services:
     restart: unless-stopped
 
 secrets:
+  tako_password:
+    file: ./tako_password
+  openai_api_key:
+    file: ./openai_api_key
   elevenlabs_api_key:
     file: ./elevenlabs_api_key
 

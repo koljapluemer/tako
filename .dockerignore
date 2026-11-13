@@ -2,6 +2,8 @@
 .env
 **/.env
 elevenlabs_api_key
+openai_api_key
+tako_password
 data
 models
 work

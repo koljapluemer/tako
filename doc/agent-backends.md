@@ -5,13 +5,13 @@ tools, prompt and trace format.
 
 | Backend | Where the loop runs | What it needs |
 |---|---|---|
-| `openai` (default) | In the page: `viewer/src/agent/openai-backend.ts` calls OpenAI's Responses API, then runs tools directly on the open document | An OpenAI key in the repository `.env` |
+| `openai` (default) | In the page: `viewer/src/agent/openai-backend.ts` calls OpenAI's Responses API through `api/server.mjs`, then runs tools directly on the open document | An OpenAI key in the repository `.env` |
 | `claude` | On the PC: `just vr-agent` runs Claude CLI, whose tool calls reach the page through the MCP bridge on 47833 | Claude Code installed and signed in |
 
 Choose on the wrist panel's **Agent** row (OpenAI | Claude). The lit choice is
 the one answering requests. A choice that isn't available is dimmed and can't be
 picked:
-- OpenAI is unavailable when the server has no key proxy (no `OPENAI_API_KEY`).
+- OpenAI is unavailable when the API service has no `OPENAI_API_KEY`.
 - Claude is unavailable when `just vr-agent` isn't running.
 
 If the chosen agent becomes unavailable, requests go to the other one, and the
@@ -20,19 +20,17 @@ The choice is remembered per browser; OpenAI is the first-time default.
 
 ## Setup for the OpenAI backend
 
-Copy `.env.example` to `.env` in the repository root and set `OPENAI_API_KEY`, the only agent setting.
-Then run `just vr`, or `just viewer` for a desktop tab. Changes to `.env` need a
-viewer restart.
+Copy `.env.example` to `.env` in the repository root and set `TAKO_PASSWORD` and
+`OPENAI_API_KEY`. Then run `just vr`, or `just viewer` for a desktop tab, and log
+in. Changes to `.env` need a viewer restart.
 
-The page calls `/api/openai/...` with a placeholder key. In dev, Vite's proxy
-(`viewer/vite.config.ts`) replaces it with the real key, so the key never reaches
-the browser. A deployment needs a key-holding proxy in its place, like the `stt`
-container that holds the speech key. Until that exists, the production build has
-no working agent.
-
-The Vite dev server also runs the speech service (`stt/server.mjs`) with
-`ELEVENLABS_API_KEY` from `.env`, restarts it if it stops, and logs it to
-`work/stt.log`.
+The page calls `/api/openai/v1/responses` with a placeholder key. The API service
+(`api/server.mjs`) checks the session cookie, then forwards the body to OpenAI with
+the real key and no other client headers, so the key never reaches the browser. It
+forwards no other OpenAI endpoint. In production the service runs in the `api`
+container ([deployment.md](deployment.md)). In dev, the Vite server runs it with
+the secrets from `.env`, restarts it if it stops, logs it to `work/api.log`, and
+proxies `/api` to it.
 
 ## Models
 

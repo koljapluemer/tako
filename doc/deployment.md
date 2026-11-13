@@ -14,19 +14,32 @@ the image locally, loads it on the host, starts `deploy/compose.yaml` in `~/tako
 on Caddy's network, and on first run adds a site block to the shared Caddyfile
 and reloads Caddy gracefully. Uncommitted changes are not deployed.
 
-### Speech recognition key
+### Password and API keys
 
-Voice input goes through the `stt` container, which holds the ElevenLabs key so
-browsers never see it. Put `ELEVENLABS_API_KEY` in `.env`. `just deploy`
-sends it over SSH stdin to `~/tako/elevenlabs_api_key` on the host with mode 600,
-and the container reads it as a Docker secret, so it is not in git, the image, or
-`docker inspect`. To rotate it, change `.env` and deploy again.
+The static page is public, but everything that costs money sits behind one shared
+password. The `api` container (`api/server.mjs`) handles all of `/api/`:
 
-`stt` only accepts same-origin requests, up to 2 MiB each, and caps usage at 60
-requests per address per hour and 500 per day (`STT_MAX_PER_ADDRESS_PER_HOUR`,
-`STT_MAX_PER_DAY`). The counters are in memory and reset when the container
-restarts, so also set a credit limit on the key in the ElevenLabs dashboard if
-one is available.
+- `POST /api/login` checks `TAKO_PASSWORD` and sets an `HttpOnly`, `Secure`,
+  `SameSite=Strict` cookie that lasts 180 days, so each headset logs in once.
+  The cookie is signed with the password: changing the password logs everyone
+  out. After 10 wrong passwords from one address in an hour, logins from it are
+  refused for the rest of that hour.
+- Without a valid cookie, every other `/api/` route answers 401.
+- The OpenAI agent's calls go to `/api/openai/v1/responses`, which the service
+  forwards with `OPENAI_API_KEY` and nothing else from the browser. No other OpenAI
+  endpoint is reachable.
+- Voice goes to `/api/transcribe`, forwarded with `ELEVENLABS_API_KEY`. Clips are
+  capped at 2 MiB, and usage at 60 requests per address per hour and 500 per day
+  (`STT_MAX_PER_ADDRESS_PER_HOUR`, `STT_MAX_PER_DAY`, in memory, reset on restart).
+
+Put `TAKO_PASSWORD`, `OPENAI_API_KEY` and `ELEVENLABS_API_KEY` in `.env`. `just
+deploy` sends each over SSH stdin to a mode-600 file in `~/tako` on the host
+(`tako_password`, `openai_api_key`, `elevenlabs_api_key`), and the container reads
+them as Docker secrets, so they are not in git, the image, or `docker inspect`. To
+rotate one, change `.env` and deploy again.
+
+Anyone with the password can spend on both keys, so keep spending limits on them
+in the OpenAI and ElevenLabs dashboards.
 
 To roll back, set `TAKO_TAG` in `~/tako/.env` on the host to an earlier commit's
 short hash and run `docker compose up -d` there. Earlier images stay on the host
@@ -34,8 +47,9 @@ until removed.
 
 ## On a dedicated host
 
-Set `TAKO_DOMAIN` in `.env`, write the ElevenLabs key to `./elevenlabs_api_key` with
-mode 600, set `TAKO_UID` in `.env` to the file owner's uid, then run:
+Set `TAKO_DOMAIN` in `.env`, write the password and keys to `./tako_password`,
+`./openai_api_key` and `./elevenlabs_api_key` with mode 600, set `TAKO_UID` in
+`.env` to the files' owner's uid, then run:
 
 ```sh
 docker compose up -d --build
@@ -43,7 +57,8 @@ docker compose ps
 ```
 
 Caddy terminates HTTPS, which WebXR and browser storage require. Each visitor
-imports IFC files into that browser's OPFS and exports IFC backups explicitly.
+imports IFC files into that browser's OPFS and downloads IFC backups from the
+start page.
 Removing a container does not affect browser projects; clearing browser site
 data does.
 

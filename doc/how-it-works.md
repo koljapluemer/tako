@@ -60,9 +60,9 @@ Parsing and geometry generation remain off the UI thread. Successful edits
 currently rebuild the complete render/collision result and swap it into the
 scene, preserving the XR session position.
 
-Standalone WebXR supports viewing, walking and teleporting through local
-projects. The developer’s desktop browser is the authoritative agentic session
-for this proof of concept.
+Everything 3D happens in WebXR on a standalone headset: viewing, walking,
+teleporting and talking to the agent. The flat page is only a password gate, a
+status line, the Enter VR button and an IFC download.
 
 ## Current limits
 

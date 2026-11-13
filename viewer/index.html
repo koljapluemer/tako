@@ -3,33 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>tako – IFC viewer</title>
+    <title>tako</title>
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #1e1f22; }
-      #project-controls {
-        position: fixed; top: 12px; right: 12px; max-width: 40vw;
-        display: flex; gap: 5px; font: 13px/1.4 system-ui, sans-serif; color: #eee;
+      html, body { margin: 0; min-height: 100%; background: #1e1f22; color: #eee; font: 18px/1.5 system-ui, sans-serif; }
+      main {
+        box-sizing: border-box; max-width: 440px; margin: 0 auto; padding: 18vh 20px 160px;
+        display: flex; flex-direction: column; gap: 16px;
       }
-      #model, #project-controls button {
-        background: rgba(0, 0, 0, 0.7); border: 1px solid #555; border-radius: 6px; padding: 5px 8px;
-        color: #eee;
+      h1 { margin: 0; font-size: 44px; letter-spacing: 0.02em; }
+      p { margin: 0; color: #bbb; }
+      form { display: flex; flex-direction: column; gap: 10px; }
+      [hidden] { display: none !important; }
+      input, button {
+        font: inherit; padding: 12px 14px; border-radius: 8px; border: 1px solid #555;
+        background: #2b2d31; color: #eee;
       }
-      #status {
-        position: fixed; top: 12px; left: 12px; padding: 6px 10px;
-        font: 13px/1.4 system-ui, sans-serif; color: #eee;
-        background: rgba(0, 0, 0, 0.55); border-radius: 6px; pointer-events: none;
-        max-width: calc(60vw - 48px);
-      }
+      button { background: #3a6df0; border-color: #3a6df0; cursor: pointer; }
+      button:disabled { opacity: 0.6; cursor: default; }
+      #export { background: #2b2d31; border-color: #555; align-self: flex-start; }
+      #login-error { color: #ff8a80; min-height: 1.5em; }
+      #status { color: #9fc4ff; }
+      canvas { display: none; }
     </style>
   </head>
   <body>
-    <div id="status">Loading…</div>
-    <div id="project-controls">
-      <select id="model" title="Building"></select>
-      <button id="export" type="button">Export</button>
-      <button id="undo" type="button" title="Undo">↶</button>
-      <button id="redo" type="button" title="Redo">↷</button>
-    </div>
+    <main>
+      <h1>tako</h1>
+      <p>Walk through building models in VR and change them by talking to an AI agent.</p>
+      <form id="login" hidden>
+        <input type="text" name="username" autocomplete="username" value="tako" hidden />
+        <input id="password" type="password" name="password" autocomplete="current-password" placeholder="Password" required />
+        <button type="submit">Log in</button>
+        <div id="login-error" role="alert"></div>
+      </form>
+      <p id="status" hidden>Loading…</p>
+      <button id="export" type="button" hidden disabled>Download current building (IFC)</button>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

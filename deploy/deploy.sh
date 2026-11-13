@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy the committed HEAD next to other apps behind an existing Caddy container.
-# Safe to re-run. Target settings and the speech key live in the repository .env (see .env.example).
+# Safe to re-run. Target settings, the site password and the API keys live in the repository .env (see .env.example).
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -16,6 +16,8 @@ domain=${TAKO_DOMAIN:?set TAKO_DOMAIN in .env}
 proxy_network=${PROXY_NETWORK:?set PROXY_NETWORK in .env}
 caddy_container=${CADDY_CONTAINER:?set CADDY_CONTAINER in .env}
 caddyfile=${CADDYFILE:?set CADDYFILE in .env}
+password=${TAKO_PASSWORD:?set TAKO_PASSWORD in .env}
+openai_key=${OPENAI_API_KEY:?set OPENAI_API_KEY in .env}
 elevenlabs_key=${ELEVENLABS_API_KEY:?set ELEVENLABS_API_KEY in .env}
 remote_dir=${TAKO_REMOTE_DIR:-tako}
 
@@ -23,16 +25,21 @@ tag=$(git rev-parse --short HEAD)
 
 echo "==> building tako-viewer:$tag from committed HEAD"
 git archive --format=tar HEAD | docker build -t "tako-viewer:$tag" -
-git archive --format=tar HEAD | docker build --target stt -t "tako-stt:$tag" -
+git archive --format=tar HEAD | docker build --target api -t "tako-api:$tag" -
 
 echo "==> loading image on $host"
-docker save "tako-viewer:$tag" "tako-stt:$tag" | gzip | ssh "$host" docker load
+docker save "tako-viewer:$tag" "tako-api:$tag" | gzip | ssh "$host" docker load
 
 echo "==> starting viewer"
 ssh "$host" "mkdir -p '$remote_dir'"
 scp -q deploy/compose.yaml "$host:$remote_dir/compose.yaml"
-# Over stdin, so the key never appears in a process list or on a command line.
-printf '%s' "$elevenlabs_key" | ssh "$host" "umask 077 && cat > '$remote_dir/elevenlabs_api_key' && chmod 600 '$remote_dir/elevenlabs_api_key'"
+# Over stdin, so secrets never appear in a process list or on a command line.
+send_secret() {
+  printf '%s' "$2" | ssh "$host" "umask 077 && cat > '$remote_dir/$1' && chmod 600 '$remote_dir/$1'"
+}
+send_secret tako_password "$password"
+send_secret openai_api_key "$openai_key"
+send_secret elevenlabs_api_key "$elevenlabs_key"
 ssh "$host" "cd '$remote_dir' && umask 077 &&
   printf 'TAKO_TAG=%s\nPROXY_NETWORK=%s\nTAKO_UID=%s\n' '$tag' '$proxy_network' \"\$(id -u)\" > .env &&
   docker compose up -d --wait --wait-timeout 90"
