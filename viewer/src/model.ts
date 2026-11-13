@@ -7,7 +7,7 @@ import {
   type StoreyInfo, type WorkerRequest, type WorkerResponse,
 } from './worker-protocol';
 import type { ChangeMark, ChangeMode } from './change-set';
-import { removedMaterial } from './change-highlight';
+import { removedHiddenMaterial, removedMaterial } from './change-highlight';
 
 export type DoorInfo = { mesh: THREE.Mesh; box: THREE.Box3; material: THREE.MeshLambertMaterial; baseOpacity: number };
 
@@ -156,8 +156,12 @@ function build(result: LoadResult): LoadedModel {
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     const mesh = new THREE.Mesh(geometry, removedMaterial);
     mesh.matrixAutoUpdate = false;
-    // Drawn after the building so it shows through nothing but reads as see-through over what's behind it.
-    mesh.renderOrder = 1;
+    const hidden = new THREE.Mesh(geometry, removedHiddenMaterial);
+    hidden.matrixAutoUpdate = false;
+    // After the building's own glass: the faint pass first, the visible parts over it.
+    hidden.renderOrder = 1;
+    mesh.renderOrder = 2;
+    mesh.add(hidden);
     return { mode, mesh };
   });
   const marks = new Map(result.changes.marks.map(([id, previous, root]) => [id, { previous, root }]));

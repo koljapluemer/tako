@@ -529,7 +529,9 @@ async function streamRevision(project: ProjectManifest, revision: number, ids: n
   const modelID = api.OpenModel(await loadRevision(project.id, revision), { COORDINATE_TO_ORIGIN: false });
   if (modelID < 0) throw new Error(`revision ${revision} failed to open for removed elements`);
   try {
-    api.StreamMeshes(modelID, ids, (flatMesh) => {
+    // Not StreamMeshes: in web-ifc 0.0.78's browser build its binding takes one argument fewer than the JS wrapper passes.
+    for (const id of ids) {
+      const flatMesh = api.GetFlatMesh(modelID, id);
       const placed = flatMesh.geometries;
       for (let i = 0; i < placed.size(); i++) {
         const pg = placed.get(i);
@@ -537,9 +539,9 @@ async function streamRevision(project: ProjectManifest, revision: number, ids: n
         const verts = api.GetVertexArray(geom.GetVertexData(), geom.GetVertexDataSize());
         const indices = api.GetIndexArray(geom.GetIndexData(), geom.GetIndexDataSize());
         geom.delete();
-        out.get(flatMesh.expressID)?.push(bake(verts, indices, Array.from(pg.flatTransformation), flatMesh.expressID));
+        out.get(id)?.push(bake(verts, indices, Array.from(pg.flatTransformation), id));
       }
-    });
+    }
   } finally {
     api.CloseModel(modelID);
   }
