@@ -3,18 +3,26 @@ import { CanvasPanel } from './panel';
 import type { HighlightMode } from '../change-highlight';
 
 export type Tool = 'pointer' | 'spray';
-export type PanelButton = 'message' | 'go' | 'rev-prev' | 'rev-next' | 'pointer' | 'spray' | 'changes-off' | 'changes-last' | 'changes-all';
+export type PanelButton = 'message' | 'go' | 'rev-prev' | 'rev-next' | 'pointer' | 'spray' | 'changes-off' | 'changes-last' | 'changes-all'
+  | 'agent-openai' | 'agent-claude';
+export type AgentName = 'openai' | 'claude';
+/** Which agent answers requests, which ones can, and whether one is working (no switching mid-request). */
+export type AgentRow = { active: AgentName; available: Record<AgentName, boolean>; busy: boolean };
 /** The revision on screen, and whether there is one either side of it. */
 export type RevisionRow = { title: string; detail: string; prev: boolean; next: boolean };
 
 const WIDTH = 0.15;
-const HEIGHT = 0.18;
+/** Metres: the message area, then five rows of buttons. */
+const MESSAGE_HEIGHT = 0.0648;
+const ROW_HEIGHT = 0.0288;
+const HEIGHT = MESSAGE_HEIGHT + 5 * ROW_HEIGHT;
 const PIXELS_PER_METRE = 3200;
 /** Row boundaries, as fractions of the height from the top. */
-const MESSAGE_END = 0.36;
-const COMPASS_END = 0.52;
-const REVISION_END = 0.68;
-const TOOL_END = 0.84;
+const MESSAGE_END = MESSAGE_HEIGHT / HEIGHT;
+const COMPASS_END = (MESSAGE_HEIGHT + ROW_HEIGHT) / HEIGHT;
+const REVISION_END = (MESSAGE_HEIGHT + 2 * ROW_HEIGHT) / HEIGHT;
+const TOOL_END = (MESSAGE_HEIGHT + 3 * ROW_HEIGHT) / HEIGHT;
+const CHANGES_END = (MESSAGE_HEIGHT + 4 * ROW_HEIGHT) / HEIGHT;
 /** Width of each revision arrow, as a fraction of the panel. */
 const ARROW = 0.2;
 const LABEL = 0.34;
@@ -43,7 +51,8 @@ export function buttonAt(u: number, v: number): PanelButton | null {
   if (v < REVISION_END) return u < ARROW ? 'rev-prev' : u > 1 - ARROW ? 'rev-next' : null;
   if (u < LABEL) return null;
   if (v < TOOL_END) return u < SPLIT ? 'pointer' : 'spray';
-  return u < THIRDS[0] ? 'changes-off' : u < THIRDS[1] ? 'changes-last' : 'changes-all';
+  if (v < CHANGES_END) return u < THIRDS[0] ? 'changes-off' : u < THIRDS[1] ? 'changes-last' : 'changes-all';
+  return u < SPLIT ? 'agent-openai' : 'agent-claude';
 }
 
 /** Clockwise angle from the panel's "up" to the target, for a panel whose up and right axes are given in world space. */
@@ -83,7 +92,7 @@ const right = new THREE.Vector3();
 
 /**
  * The panel on the left controller, read like a wristwatch: the agent's latest message, a compass to the latest change,
- * stepping between revisions, the tool, and which changes are highlighted. Anchored to the hand, so it never trails behind the head.
+ * stepping between revisions, the tool, which changes are highlighted, and which agent answers. Anchored to the hand, so it never trails behind the head.
  */
 export class ControllerPanel {
   private panel = new CanvasPanel(WIDTH, HEIGHT, { pixelsPerMetre: PIXELS_PER_METRE });
@@ -94,6 +103,7 @@ export class ControllerPanel {
     message: null as { text: string; busy: boolean } | null,
     distance: null as string | null,
     revision: null as RevisionRow | null,
+    agent: { active: 'openai', available: { openai: false, claude: false }, busy: false } as AgentRow,
     hovered: null as PanelButton | null,
   };
   private drawn = '';
@@ -144,6 +154,18 @@ export class ControllerPanel {
     this.draw();
   }
 
+  setAgent(agent: AgentRow) {
+    this.state.agent = agent;
+    this.draw();
+  }
+
+  /** Another agent can be chosen when it is available and nothing is running. */
+  private agentEnabled(button: 'agent-openai' | 'agent-claude') {
+    const { agent } = this.state;
+    const name: AgentName = button === 'agent-openai' ? 'openai' : 'claude';
+    return agent.available[name] && !agent.busy;
+  }
+
   setRevision(revision: RevisionRow | null) {
     this.state.revision = revision;
     this.draw();
@@ -183,6 +205,10 @@ export class ControllerPanel {
     } else if (button === 'rev-prev' || button === 'rev-next') {
       if (this.revisionEnabled(button)) this.onButton(button);
       else this.onFeedback('disabled');
+    } else if (button === 'agent-openai' || button === 'agent-claude') {
+      const already = this.state.agent.active === (button === 'agent-openai' ? 'openai' : 'claude');
+      if (this.agentEnabled(button) && !already) this.onButton(button);
+      else this.onFeedback('disabled');
     } else if (button) this.onButton(button);
     return true;
   }
@@ -211,7 +237,7 @@ export class ControllerPanel {
   }
 
   private draw() {
-    const { tool, highlight, message, distance, revision, hovered } = this.state;
+    const { tool, highlight, message, distance, revision, agent, hovered } = this.state;
     const key = JSON.stringify(this.state);
     if (key === this.drawn) return;
     this.drawn = key;
@@ -271,9 +297,9 @@ export class ControllerPanel {
       ctx.fillText('Go ›', w - 3 * pad, DIAL_V * h);
     }
 
-    const choice = (id: PanelButton, label: string, x0: number, x1: number, y0: number, y1: number, on: boolean) => {
-      button(x0, x1, y0, y1, on ? '#35d0ff' : idle(id));
-      ctx.fillStyle = on ? '#0b1a22' : '#fff';
+    const choice = (id: PanelButton, label: string, x0: number, x1: number, y0: number, y1: number, on: boolean, enabled = true) => {
+      button(x0, x1, y0, y1, on ? '#35d0ff' : idle(id, enabled));
+      ctx.fillStyle = on ? '#0b1a22' : enabled ? '#fff' : 'rgba(255,255,255,0.25)';
       ctx.font = '600 30px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(label, (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0 - 3 * pad);
@@ -316,10 +342,15 @@ export class ControllerPanel {
     label('Tool', r1, t1);
     choice('pointer', 'Pointer', w * LABEL, w * SPLIT, r1, t1, tool === 'pointer');
     choice('spray', 'Spray', w * SPLIT, w, r1, t1, tool === 'spray');
-    label('Changes', t1, h);
-    choice('changes-off', 'Off', w * LABEL, w * THIRDS[0], t1, h, highlight === 'off');
-    choice('changes-last', 'Last', w * THIRDS[0], w * THIRDS[1], t1, h, highlight === 'previous');
-    choice('changes-all', 'All', w * THIRDS[1], w, t1, h, highlight === 'root');
+    const ch1 = CHANGES_END * h;
+    label('Changes', t1, ch1);
+    choice('changes-off', 'Off', w * LABEL, w * THIRDS[0], t1, ch1, highlight === 'off');
+    choice('changes-last', 'Last', w * THIRDS[0], w * THIRDS[1], t1, ch1, highlight === 'previous');
+    choice('changes-all', 'All', w * THIRDS[1], w, t1, ch1, highlight === 'root');
+    // The lit choice is what answers requests; one that can't is dimmed.
+    label('Agent', ch1, h);
+    choice('agent-openai', 'OpenAI', w * LABEL, w * SPLIT, ch1, h, agent.active === 'openai', this.agentEnabled('agent-openai'));
+    choice('agent-claude', 'Claude', w * SPLIT, w, ch1, h, agent.active === 'claude', this.agentEnabled('agent-claude'));
     this.panel.refresh();
   }
 }

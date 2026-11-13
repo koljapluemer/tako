@@ -1,38 +1,26 @@
-// Hold-to-talk from the headset to the VR agent running on the PC (`just vr-agent`).
+// Hold-to-talk from the headset to the agent: speech is transcribed by /api/transcribe, then sent to the backend.
+import type { AgentBackend, Speech } from './agent/backend';
 import { noticeKind, type NoticeKind } from './xr/feedback';
 
-type AgentMessage = { type: 'status' | 'reply' | 'error'; text: string };
-
-const AGENT_URL = 'ws://127.0.0.1:47832';
 /** Shorter presses are accidental, and too short for speech recognition anyway. */
 const MIN_RECORDING_MS = 350;
 
 export class VoiceAgent {
-  private socket: WebSocket | null = null;
   private allowed = false;
   private held = false;
   private recorder: MediaRecorder | null = null;
   private startedAt = 0;
 
   constructor(
+    private backend: AgentBackend,
     private show: (text: string, kind: NoticeKind) => void,
     /** What the user is doing in the scene, for the agent to read alongside the request. */
     private context: () => Promise<string | undefined> = async () => undefined,
   ) {
-    this.connect();
-  }
-
-  private connect() {
-    const socket = new WebSocket(AGENT_URL);
-    this.socket = socket;
-    // Asked here rather than on the first press: a permission prompt can't be answered from inside VR.
-    socket.addEventListener('open', () => void this.askForMicrophone());
-    socket.addEventListener('message', (event) => {
-      const message = JSON.parse(String(event.data)) as AgentMessage;
-      this.show(message.text, noticeKind(message.type));
-    });
-    socket.addEventListener('close', () => window.setTimeout(() => this.connect(), 2000));
-    socket.addEventListener('error', () => socket.close());
+    backend.onMessage((message) => this.show(message.text, noticeKind(message.type)));
+    // Asked up front rather than on the first press: a permission prompt can't be answered from inside VR.
+    // Only where immersive VR is possible, so desktop visits aren't asked for a microphone they won't use.
+    void navigator.xr?.isSessionSupported('immersive-vr').then((supported) => { if (supported) void this.askForMicrophone(); }, () => undefined);
   }
 
   private async askForMicrophone() {
@@ -45,12 +33,8 @@ export class VoiceAgent {
     }
   }
 
-  private get connected() {
-    return this.socket?.readyState === WebSocket.OPEN;
-  }
-
   startRecording() {
-    if (!this.connected) return this.show('The VR agent is not running on the PC', 'error');
+    if (!this.backend.ready) return this.show('No agent is available; see Agent on the wrist panel', 'error');
     if (!this.allowed) return this.show('No microphone access', 'error');
     this.held = true;
     void this.record();
@@ -96,11 +80,11 @@ export class VoiceAgent {
   }
 
   /** Same path as speech, minus the microphone. */
-  async sendText(text: string, speech?: { record_ms: number; transcribe_ms: number }) {
+  async sendText(text: string, speech?: Speech) {
     const context = await this.context().catch((error) => {
       console.warn('no interaction context', error);
       return undefined;
     });
-    this.socket?.send(JSON.stringify({ text, speech, context }));
+    await this.backend.ask(text, { context, speech });
   }
 }

@@ -8,7 +8,7 @@ import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerM
 import { XRHandModelFactory } from 'three/examples/jsm/webxr/XRHandModelFactory.js';
 import { loadTuning, Sound, type SprayLoop } from './audio';
 import { changeView } from './change-view';
-import { ControllerPanel, type PanelButton, type Tool } from './controller-panel';
+import { ControllerPanel, type AgentName, type AgentRow, type PanelButton, type Tool } from './controller-panel';
 import { Fade } from './fade';
 import { haptic, HoverTracker, Throttle, type FeedbackSink, type NoticeKind } from './feedback';
 import { ballisticPath, FloorAim, straightPath, type Destination } from './floor-aim';
@@ -105,6 +105,8 @@ export class XRWalk {
   private controllerPanel = new ControllerPanel();
   /** Kept between sessions; only applies while in VR. */
   private highlight: HighlightMode = 'previous';
+  /** Called when another agent is chosen on the wrist panel; it is only offered when available. */
+  onAgent: (name: AgentName) => void = () => {};
   /** Called when the highlighted changes are switched: the last edit's, all since the original, or none. */
   onChanges: (mode: HighlightMode) => void = () => {};
   /** The latest edit's bounds, until the next edit or model switch. */
@@ -268,6 +270,10 @@ export class XRWalk {
       this.highlight = mode;
       this.controllerPanel.setHighlight(this.highlight);
       this.onChanges(this.highlight);
+    } else if (button === 'agent-openai' || button === 'agent-claude') {
+      const name: AgentName = button === 'agent-openai' ? 'openai' : 'claude';
+      this.feedback('toggleOn');
+      this.onAgent(name);
     } else if (button === 'rev-prev' || button === 'rev-next') {
       this.feedback('press');
       void this.stepRevision(button === 'rev-prev' ? -1 : 1);
@@ -510,6 +516,11 @@ export class XRWalk {
     }
     this.messageBusy = busy;
     this.controllerPanel.setMessage(text, busy);
+  }
+
+  /** Shows which agent answers requests, and which can. */
+  setAgents(row: AgentRow) {
+    this.controllerPanel.setAgent(row);
   }
 
   /** Roughly whether the user is looking at the wrist panel. */

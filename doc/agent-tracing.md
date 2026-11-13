@@ -1,13 +1,40 @@
-# Agent tracing and benchmark
+# Agent tracing
 
-`just vr-agent` writes one JSONL file per session to `work/traces/`. The events
-are listed at the top of `bridge/src/trace.ts`.
+Every agent session writes one JSONL file to `work/traces/`: the in-page OpenAI
+agent through the dev server, `just vr-agent` (Claude CLI) directly. There is no
+benchmark suite; insight comes from tracing real use and reading it back.
 
-## Reading a trace
+## Events
 
-`just trace-report` summarises the newest trace; `just trace-report path/to/file.jsonl`
-reads a specific one. For each request it shows total, tool and model time, each
-tool call with its phases, and tokens.
+Both backends write the same request-level events, so they can be compared:
+
+| Event | Fields |
+|---|---|
+| `request` | `text`, `context`, `record_ms`, `transcribe_ms`, `backend`, `model`, `effort` |
+| `turn` | one model call: `turn`, `model`, `tokens` (`input` includes `cached` and `written`; `output` includes `reasoning`), `tools` it called. OpenAI adds `ms`, `chars` (prompt size split into the fixed `prefix`, `earlier` requests and the `current` one) and `cache` (OpenAI's cache diagnosis). Claude CLI gives `gap_ms`, the time since its previous message, tool calls included |
+| `tool` | one tool call, with its phases (below) |
+| `escalate` | the in-page agent moved to a stronger model mid-request: `from`, `to`, `effort`, `reason`, `turn` |
+| `result` | `model` (the last one used), `ok`, `turns`, `ms`, `model_ms`, `tool_ms`, `tokens`, `cost_usd` at list price, `reply` |
+| `model` | one attempt to open a model in web-ifc (below) |
+
+Traces written before 2026-11-13 have only Claude's raw stream events
+(`claude`), which the report still reads.
+
+## Reading traces
+
+- `just trace-report` shows the newest session request by request: turns with
+  their tokens and cache use, tool calls with their phases, and the outcome.
+  `just trace-report path/to/file.jsonl` reads a specific one.
+- `just trace-report all` aggregates every trace, and `just trace-report all 7`
+  the last seven days. It reports:
+  - failed requests, and how often and why requests escalated to a stronger model
+  - how many edits the very next request undid or revised (a sign the edit missed)
+  - time per request and the share of it spent waiting for the model
+  - turns
+  - cost and how much input was served from cache, with OpenAI's reasons for cache misses
+  - each tool's call count, errors and time
+  - the slowest edit phases
+  - the most common tool errors
 
 Phases of a `tool` event, in milliseconds:
 
@@ -33,22 +60,3 @@ A `model` event records one attempt to open a model in web-ifc, with `ok: false`
 when it failed. The browser replays its last 20 when it connects to a bridge, so a
 trace can start with opens that happened before the session. Use `at`, the time
 the browser opened the model, rather than `ts`. A socket reconnect can repeat them.
-
-## Benchmark
-
-`bridge/benchmark/cases.json` holds prompts that work on any IFC and need no
-selection. Each case states the expected number of new revisions and the expected
-entity count change per IFC class, checked against what the edit really did.
-
-1. Start `just viewer`, then the agent with
-   `node --env-file=deploy/.env bridge/dist/vr-agent.js`. (`just vr-agent` also
-   runs `adb reverse`, which fails without a connected headset.)
-2. Open a building whose revisions you can spare. The cases really edit it.
-3. Run `just benchmark`, then `just trace-report`.
-
-Claude restarts before each case, so cases don't share context. The benchmark
-takes over the agent connection, so reload the viewer before using voice again.
-
-Run it on several varied models and compare across all of them, so changes aren't
-tuned to one file. A case fails, without indicating a bug, on a model that lacks
-what it needs, such as windows on the lowest storey.

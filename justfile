@@ -26,7 +26,7 @@ setup:
     @[ -d bridge/node_modules ] || (cd bridge && npm ci)
     @cd bridge && npm run build --silent
 
-# Viewer dev server only (foreground)
+# Viewer dev server (foreground); it also runs the in-page agent's key proxy and the speech service
 viewer: setup
     cd viewer && npx vite --port {{port}} --strictPort
 
@@ -38,20 +38,16 @@ vr: setup
 chat: setup
     claude
 
-# Claude for the headset: hold B or Y in VR and speak (needs `just vr`, and a USB or wireless adb link to the Quest)
+# Claude CLI as an agent: pick Claude under Agent on the wrist panel (needs `just vr`, and a USB or wireless adb link to the Quest)
 vr-agent: setup
     adb reverse tcp:{{port}} tcp:{{port}}
     adb reverse tcp:47832 tcp:47832
     adb reverse tcp:47833 tcp:47833
-    node --env-file=deploy/.env bridge/dist/vr-agent.js
+    node bridge/dist/vr-agent.js
 
-# Run the agent benchmark against a running `just vr-agent`, with a building whose revisions you can spare open in the viewer (see doc/agent-tracing.md)
-benchmark: setup
-    node bridge/dist/benchmark.js
-
-# Time and token summary of an agent trace; defaults to the newest in work/traces
-trace-report file="": setup
-    node bridge/dist/trace-report.js {{file}}
+# Agent traces from real use: `just trace-report` for the newest session, `just trace-report all [days]` for everything aggregated
+trace-report *args: setup
+    node bridge/dist/trace-report.js {{args}}
 
 # Build the gitignored test corpus in viewer/.corpus for the navigation tests: synthetic edge cases plus openly licensed real models
 corpus: setup

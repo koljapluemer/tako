@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # Deploy the committed HEAD next to other apps behind an existing Caddy container.
-# Safe to re-run. Target settings live in deploy/.env (see deploy/.env.example).
+# Safe to re-run. Target settings and the speech key live in the repository .env (see .env.example).
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-if [ -f deploy/.env ]; then
+if [ -f .env ]; then
   set -a
   # shellcheck disable=SC1091
-  . deploy/.env
+  . ./.env
   set +a
 fi
 
-host=${TAKO_DEPLOY_HOST:?set TAKO_DEPLOY_HOST in deploy/.env}
-domain=${TAKO_DOMAIN:?set TAKO_DOMAIN in deploy/.env}
-proxy_network=${PROXY_NETWORK:?set PROXY_NETWORK in deploy/.env}
-caddy_container=${CADDY_CONTAINER:?set CADDY_CONTAINER in deploy/.env}
-caddyfile=${CADDYFILE:?set CADDYFILE in deploy/.env}
-elevenlabs_key=${ELEVENLABS_API_KEY:?set ELEVENLABS_API_KEY in deploy/.env}
+host=${TAKO_DEPLOY_HOST:?set TAKO_DEPLOY_HOST in .env}
+domain=${TAKO_DOMAIN:?set TAKO_DOMAIN in .env}
+proxy_network=${PROXY_NETWORK:?set PROXY_NETWORK in .env}
+caddy_container=${CADDY_CONTAINER:?set CADDY_CONTAINER in .env}
+caddyfile=${CADDYFILE:?set CADDYFILE in .env}
+elevenlabs_key=${ELEVENLABS_API_KEY:?set ELEVENLABS_API_KEY in .env}
 remote_dir=${TAKO_REMOTE_DIR:-tako}
 
 tag=$(git rev-parse --short HEAD)

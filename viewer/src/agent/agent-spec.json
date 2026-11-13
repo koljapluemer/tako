@@ -1,0 +1,428 @@
+{
+  "instructions": "Edit the IFC building open in the user's tako browser. Resolve references with find_elements and context_around; do not rely on authoring-tool names. Facts report their source. Use get_focus for \"this\" and follow-up context. Prefer the dedicated tools; for anything else, use context_around and kit_help first, then run_ifcopenshell with the kit. Follow-ups on the latest edit use revise_edit. All lengths are metres, and coordinates are IFC world coordinates with Z up. The browser owns the model and revisions.",
+  "vr_prompt": "The user is standing inside this building wearing a VR headset and speaks short requests, transcribed by speech recognition, so expect transcription slips. \"This\" or \"that\" means what they have painted, or else what is in front of them. They cannot read long text or answer questions easily, so make a sensible assumption and act. Do not delete anything unless they explicitly asked for it. End with one plain sentence of at most 12 words saying what changed. No markdown.\n\nA request may start with a block describing the user's current state: where they stand, and anything they have spray-painted. Paint is a general way to point at elements and places, and it can mean whatever the request needs. A colour name selects that colour's group; \"marked\" or \"painted\" with no colour means all paint. Each line gives the painted element, the centre of the paint on it (a location in IFC world metres) and its size. Treat size as a dimension only if the user says so. Elements with few dots compared with others in their colour are probably over-spray, so leave them out unless the request clearly includes them. Ignore state blocks from earlier requests.",
+  "tool_status": {
+    "run_ifcopenshell": "Editing the model…",
+    "revise_edit": "Revising the edit…",
+    "kit_help": "Reading the kit…",
+    "find_elements": "Searching the model…",
+    "context_around": "Looking around it…"
+  },
+  "tools": [
+    {
+      "name": "model_overview",
+      "description": "Schema, storeys, element counts and recent browser-local edit history.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "find_elements",
+      "description": "Find candidates by IFC class and derived spatial facts. Inspect source fields before relying on inferred exterior/facing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ifc_class": {
+            "type": "string"
+          },
+          "storey": {
+            "type": "string"
+          },
+          "exterior": {
+            "type": "boolean"
+          },
+          "facing": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "sort_by": {
+            "type": "string",
+            "enum": [
+              "width",
+              "height",
+              "length",
+              "north",
+              "south",
+              "east",
+              "west"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          }
+        }
+      }
+    },
+    {
+      "name": "get_element",
+      "description": "Inspect one element by #expressID or GlobalId, including its relations: opening, host, openings and type.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "element"
+        ]
+      }
+    },
+    {
+      "name": "context_around",
+      "description": "Describe an element and nearby building elements.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "radius": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 3
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 40
+          }
+        },
+        "required": [
+          "target"
+        ]
+      }
+    },
+    {
+      "name": "get_focus",
+      "description": "Return the element selected in the browser, with its relations (opening, host, openings, type), and the latest edit.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "list_materials",
+      "description": "List materials found on rendered products and their usage counts.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "set_name",
+      "description": "Set the IFC Name of one or more elements as one atomic browser revision.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Short name for this revision, shown in the VR revision list. Describe the design change, e.g. \"Wider entrance door\"."
+          }
+        },
+        "required": [
+          "elements",
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "set_attribute",
+      "description": "Set an existing simple IFC attribute. This cannot change relationships or geometry.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "attribute": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Short name for this revision, shown in the VR revision list. Describe the design change, e.g. \"Wider entrance door\"."
+          }
+        },
+        "required": [
+          "elements",
+          "attribute",
+          "value"
+        ]
+      }
+    },
+    {
+      "name": "set_property",
+      "description": "Set an existing single-value property. Refuses missing property sets rather than creating an invalid graph.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "string"
+          },
+          "pset": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Short name for this revision, shown in the VR revision list. Describe the design change, e.g. \"Wider entrance door\"."
+          }
+        },
+        "required": [
+          "element",
+          "pset",
+          "name",
+          "value"
+        ]
+      }
+    },
+    {
+      "name": "resize_door_or_window",
+      "description": "Resize mapped door/window geometry and its host opening. Inputs are metres; only center anchoring is currently supported.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "anchor": {
+            "type": "string",
+            "enum": [
+              "center"
+            ],
+            "default": "center"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Short name for this revision, shown in the VR revision list. Describe the design change, e.g. \"Wider entrance door\"."
+          }
+        },
+        "required": [
+          "element"
+        ]
+      }
+    },
+    {
+      "name": "move_elements",
+      "description": "Move products by a metre offset in IFC x/y/z coordinates as one revision.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "x": {
+            "type": "number",
+            "default": 0
+          },
+          "y": {
+            "type": "number",
+            "default": 0
+          },
+          "z": {
+            "type": "number",
+            "default": 0
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Short name for this revision, shown in the VR revision list. Describe the design change, e.g. \"Wider entrance door\"."
+          }
+        },
+        "required": [
+          "elements"
+        ]
+      }
+    },
+    {
+      "name": "delete_elements",
+      "description": "Delete elements and direct relationships. Deleting a door or window also removes its opening, so the wall closes; no need to list the opening. Requires the literal confirmation token CONFIRM_DELETE after user approval.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "confirmation_token": {
+            "type": "string",
+            "const": "CONFIRM_DELETE"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Short name for this revision, shown in the VR revision list. Describe the design change, e.g. \"Wider entrance door\"."
+          }
+        },
+        "required": [
+          "elements",
+          "confirmation_token"
+        ]
+      }
+    },
+    {
+      "name": "run_ifcopenshell",
+      "description": "Run Python against the open model, for any edit or question no other tool covers. Names available: f (ifcopenshell.file), si (SpatialIndex: si.facts[id] has world bbox, storey, exterior, host; si.rooms has the IfcSpaces. The first read for a model state tessellates the whole model and can take minutes, so use get_focus or get_element for one element and keep si for whole-model questions. It describes the model as the script started, so read it before changing anything), kit (building blocks in metres; see kit_help), ifcopenshell, api (ifcopenshell.api), ue (ifcopenshell.util.element), PARAMS. Assign a list of changed expressIDs to `changed` so the viewer highlights them and they are verified. Print to return output. The model is rolled back if the code raises. Use commit=false for read-only inspection. Put sizes and options in params and read them from PARAMS, so a follow-up can change them with revise_edit.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the edit did."
+          },
+          "commit": {
+            "type": "boolean",
+            "default": true
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Short name for this revision, shown in the VR revision list. Describe the design change, e.g. \"Wider entrance door\"."
+          }
+        },
+        "required": [
+          "code",
+          "summary"
+        ]
+      }
+    },
+    {
+      "name": "kit_help",
+      "description": "Reference for the kit used in run_ifcopenshell. No topic: all functions and example names. A topic: one function's docs, or a complete worked example. Read the matching example before writing a modelling script.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "revise_edit",
+      "description": "Redo the latest edit with changes instead of undoing and starting over; it stays one undo step. Use for follow-ups like \"only the left side\" or \"make it wider\".",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "edit_id": {
+            "type": "string",
+            "description": "commandId from the edit result, or latest_edit.commandId from get_focus."
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "Parameters to change; others keep their values."
+          },
+          "replacements": {
+            "type": "array",
+            "description": "Script edits only; each old text must occur exactly once.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "old",
+                "new"
+              ]
+            }
+          }
+        },
+        "required": [
+          "edit_id"
+        ]
+      }
+    },
+    {
+      "name": "undo",
+      "description": "Move the browser project back one revision.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "redo",
+      "description": "Move the browser project forward one revision.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ]
+}

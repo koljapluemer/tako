@@ -7,8 +7,9 @@ editing service, or application database.
 ## On the shared host
 
 Use this when the host already runs a Caddy container that owns ports 80 and
-443. Copy `deploy/.env.example` to `deploy/.env`, fill in the target, and run
-`just deploy` to publish committed `HEAD`. Keep `deploy/.env` at mode 600. Tako publishes no ports. `deploy/deploy.sh` builds
+443. Fill in the deployment target in the repository `.env` (see `.env.example`;
+all of tako's secrets and settings live in that one file, at mode 600), and run
+`just deploy` to publish committed `HEAD`. Tako publishes no ports. `deploy/deploy.sh` builds
 the image locally, loads it on the host, starts `deploy/compose.yaml` in `~/tako`
 on Caddy's network, and on first run adds a site block to the shared Caddyfile
 and reloads Caddy gracefully. Uncommitted changes are not deployed.
@@ -16,10 +17,10 @@ and reloads Caddy gracefully. Uncommitted changes are not deployed.
 ### Speech recognition key
 
 Voice input goes through the `stt` container, which holds the ElevenLabs key so
-browsers never see it. Put `ELEVENLABS_API_KEY` in `deploy/.env`. `just deploy`
+browsers never see it. Put `ELEVENLABS_API_KEY` in `.env`. `just deploy`
 sends it over SSH stdin to `~/tako/elevenlabs_api_key` on the host with mode 600,
 and the container reads it as a Docker secret, so it is not in git, the image, or
-`docker inspect`. To rotate it, change `deploy/.env` and deploy again.
+`docker inspect`. To rotate it, change `.env` and deploy again.
 
 `stt` only accepts same-origin requests, up to 2 MiB each, and caps usage at 60
 requests per address per hour and 500 per day (`STT_MAX_PER_ADDRESS_PER_HOUR`,

@@ -1,4 +1,4 @@
-// Append-only record of agent sessions, for benchmarking and finding bottlenecks: one JSONL file per session in work/traces.
+// Append-only record of agent sessions, for finding bottlenecks and failures in real use: one JSONL file per session in work/traces.
 //
 // Every line has ts, session, source and event. The events are:
 //   tool     (bridge)   one MCP tool call: tool, args, ms, ok, error, result_bytes, and from the browser

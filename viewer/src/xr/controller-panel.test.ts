@@ -6,24 +6,27 @@ describe('buttonAt', () => {
   it('puts the message on top and the compass under it, both full width', () => {
     expect(buttonAt(0.05, 0.1)).toBe('message');
     expect(buttonAt(0.95, 0.3)).toBe('message');
-    expect(buttonAt(0.05, 0.4)).toBe('go');
-    expect(buttonAt(0.95, 0.5)).toBe('go');
+    expect(buttonAt(0.05, 0.35)).toBe('go');
+    expect(buttonAt(0.95, 0.42)).toBe('go');
   });
 
   it('puts the revision arrows at either end of the row under the compass', () => {
-    expect(buttonAt(0.05, 0.6)).toBe('rev-prev');
-    expect(buttonAt(0.95, 0.6)).toBe('rev-next');
-    expect(buttonAt(0.5, 0.6)).toBeNull();
+    expect(buttonAt(0.05, 0.52)).toBe('rev-prev');
+    expect(buttonAt(0.95, 0.52)).toBe('rev-next');
+    expect(buttonAt(0.5, 0.52)).toBeNull();
   });
 
   it('splits the bottom rows into a label and two or three choices', () => {
-    expect(buttonAt(0.1, 0.75)).toBeNull();
-    expect(buttonAt(0.5, 0.75)).toBe('pointer');
-    expect(buttonAt(0.9, 0.75)).toBe('spray');
-    expect(buttonAt(0.1, 0.9)).toBeNull();
-    expect(buttonAt(0.4, 0.9)).toBe('changes-off');
-    expect(buttonAt(0.65, 0.9)).toBe('changes-last');
-    expect(buttonAt(0.95, 1)).toBe('changes-all');
+    expect(buttonAt(0.1, 0.65)).toBeNull();
+    expect(buttonAt(0.5, 0.65)).toBe('pointer');
+    expect(buttonAt(0.9, 0.65)).toBe('spray');
+    expect(buttonAt(0.1, 0.8)).toBeNull();
+    expect(buttonAt(0.4, 0.8)).toBe('changes-off');
+    expect(buttonAt(0.65, 0.8)).toBe('changes-last');
+    expect(buttonAt(0.95, 0.8)).toBe('changes-all');
+    expect(buttonAt(0.1, 0.95)).toBeNull();
+    expect(buttonAt(0.5, 0.95)).toBe('agent-openai');
+    expect(buttonAt(0.9, 1)).toBe('agent-claude');
   });
 
   it('ignores points off the panel', () => {

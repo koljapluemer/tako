@@ -11,3 +11,4 @@ elevenlabs_api_key
 data/
 models/
 viewer/.corpus/
+*.swp

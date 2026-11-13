@@ -6,6 +6,11 @@ import {
 } from './model';
 import type { DocumentSummary } from './worker-protocol';
 import { connectAgent } from './agent-client';
+import { ClaudeCliBackend } from './agent/backend';
+import { OpenAIBackend } from './agent/openai-backend';
+import { AgentSwitch } from './agent/switch';
+import { createToolRunner } from './agent/tool-runner';
+import { createTrace } from './agent/trace';
 import { VoiceAgent } from './voice-agent';
 import { fetchSample, SAMPLES, type Sample } from './samples';
 import { ModelCache, type VersionSource } from './versions';
@@ -306,14 +311,9 @@ refreshPicker().then((projects) => {
 
 const agentWindow = window as Window & { __takoAgentDisconnect?: () => void };
 agentWindow.__takoAgentDisconnect?.();
-const connect = (port: number) => connectAgent({
-  port,
+const runner = createToolRunner({
   document: () => activeDocument,
-  modelEvents,
-  onModelEvent,
-  status: setStatus,
   query: queryDocument,
-  warm: warmScripts,
   execute: async (document, command, title) => {
     const executed = await executeCommand(document, command, setStatus, title);
     modelCache.dropAfter(document.id, executed.document.revision, current);
@@ -332,6 +332,9 @@ const connect = (port: number) => connectAgent({
     picker.value = opened.document.id;
   },
 });
+const connect = (port: number) => connectAgent({
+  port, runner, modelEvents, onModelEvent, document: () => activeDocument, status: setStatus, warm: warmScripts,
+});
 // 47831 is a desktop Claude session; 47833 is the VR agent's own Claude.
 const agent = connect(47831);
 const vrAgent = connect(47833);
@@ -340,9 +343,20 @@ agentWindow.__takoAgentDisconnect = () => {
   vrAgent.disconnect();
 };
 
+const agentTrace = createTrace('page-agent');
+onModelEvent((event) => agentTrace.write('model', event));
+const backend = new AgentSwitch(new OpenAIBackend(runner, agentTrace), new ClaudeCliBackend());
+// Claude's bridge warms Python when it connects; the in-page agent needs it as soon as there is a model to edit.
+const warmWhenOpen = () => (activeDocument
+  ? warmScripts().catch((error) => console.warn('warming scripted edits failed', error))
+  : window.setTimeout(warmWhenOpen, 500));
+warmWhenOpen();
+xr.onAgent = (name) => backend.choose(name);
+backend.onChange((row) => xr.setAgents(row));
+
 xr.pickAt = (ray) => (current ? pickAlong(ray, current) : null);
 
-const voice = new VoiceAgent((text, kind) => {
+const voice = new VoiceAgent(backend, (text, kind) => {
   setStatus(text);
   xr.notify(text, kind);
 }, async () => {
@@ -354,5 +368,5 @@ xr.onTalk = (talking) => (talking ? voice.startRecording() : voice.stopRecording
 
 if (import.meta.env.DEV) {
   // Test hook: lets browser automation read renderer stats and drive the session.
-  Object.assign(window, { __tako: { renderer, scene, camera, xr, current: () => current, document: () => activeDocument, tool: agent.call, voice, spray: xr.spray } });
+  Object.assign(window, { __tako: { renderer, scene, camera, xr, current: () => current, document: () => activeDocument, tool: runner.call, agent: backend, voice, spray: xr.spray } });
 }
