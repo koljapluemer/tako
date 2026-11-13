@@ -366,7 +366,11 @@ def _operation(panel: dict) -> str:
 
 
 def window_items(f, width: float, height: float, panels: list[dict], styles: dict) -> list:
-    """Window solids, centred on X and Y, standing on z=0."""
+    """Window solids, centred on X and Y, standing on z=0.
+
+    panels: 1 to 3 dicts {"pos": "left" | "center" | "right", "kind": "fixed" | "sliding" | "casement"},
+    each pos used once. A single-panel window is [{"pos": "center", "kind": ...}].
+    """
     panels = normalize_panels(panels)
     if width < 0.3 + len(panels) * 0.15 or height < 0.3:
         raise EditError(f"{width:.2f} x {height:.2f} m is too small for {len(panels)} panel(s)")

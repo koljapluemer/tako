@@ -11,17 +11,13 @@ const solid = (color: number, emissive: number) =>
 // Shared by every highlighted mesh, and never disposed with a model.
 export const addedMaterial = solid(0x22c55e, 0x0b4d22);
 export const modifiedMaterial = solid(0xfacc15, 0x5c4a00);
-const ghost = (opacity: number, depthTest: boolean) => new THREE.MeshLambertMaterial({
-  color: 0xef4444, emissive: 0x5a0f0f, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false, depthTest,
+const ghost = (opacity: number) => new THREE.MeshLambertMaterial({
+  color: 0xef4444, emissive: 0x5a0f0f, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false,
 });
-/**
- * Removed elements are drawn twice, writing no depth: faint through whatever covers them, stronger where nothing does.
- * A removed window or door sits inside its wall, and the wall closes over it, so a depth-tested ghost alone never shows.
- */
-export const removedMaterial = ghost(0.35, true);
-export const removedHiddenMaterial = ghost(0.12, false);
+/** Removed elements are translucent, but remain occluded by the building. */
+export const removedMaterial = ghost(0.28);
 export const isChangeMaterial = (material: THREE.Material) =>
-  material === addedMaterial || material === modifiedMaterial || material === removedMaterial || material === removedHiddenMaterial;
+  material === addedMaterial || material === modifiedMaterial || material === removedMaterial;
 
 const materialFor = (kind: ChangeKind | null | undefined) =>
   kind === 'added' ? addedMaterial : kind === 'modified' ? modifiedMaterial : null;
