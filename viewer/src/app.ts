@@ -248,5 +248,8 @@ xr.onTalk = (talking) => (talking ? voice.startRecording() : voice.stopRecording
 
 if (import.meta.env.DEV) {
   // Test hook: lets browser automation read renderer stats and drive the session.
-  Object.assign(window, { __tako: { renderer, scene, camera, xr, current: () => current, document: () => activeDocument, tool: runner.call, agent: backend, voice, spray: xr.spray } });
+  Object.assign(window, { __tako: {
+    renderer, scene, camera, xr, current: () => current, document: () => activeDocument, tool: runner.call, agent: backend, voice, spray: xr.spray,
+    open: (file: string) => openSample(SAMPLES.find((s) => s.file === file) ?? SAMPLES[0]),
+  } });
 }

@@ -49,6 +49,8 @@ function waitForLogin(): Promise<void> {
   });
 }
 
-if (!(await hasSession())) await waitForLogin();
+// Dev only: an emulated headset for scripted screenshots (viewer/shots). The check keeps it out of production builds.
+if (import.meta.env.DEV && new URLSearchParams(location.search).has('shots')) (await import('./dev/shots')).install();
+else if (!(await hasSession())) await waitForLogin();
 await import('./app');
 export {};

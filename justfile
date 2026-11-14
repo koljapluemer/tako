@@ -62,6 +62,11 @@ corpus: setup
     fetch bsi-arch-ifc4x3.ifc "$bsi/IFC%204.3.2.0%20(IFC%204.3%20ADD2)/Simple-Scene/Building-Architecture.ifc"
     fetch s-office-archi.ifc "https://raw.githubusercontent.com/ThatOpen/engine_web-ifc/main/tests/ifcfiles/public/S_Office_Integrated%20Design%20Archi.ifc"
 
+# Screenshots of the VR features from an emulated Quest into doc/screenshots: `just shots`, `just shots wrist-panel station`, or `just shots --spots` (see doc/screenshots.md)
+shots *args: setup
+    cd viewer && npx playwright install chromium >/dev/null
+    cd viewer && node shots/run.mjs {{args}}
+
 # Typecheck and build the browser plus the stateless MCP bridge
 check: setup
     cd viewer && npm run build
